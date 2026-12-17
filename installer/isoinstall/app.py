@@ -26,7 +26,7 @@ from textual.widgets._toggle_button import ToggleButton
 # Casillas y listas de selección: una marca limpia en vez de la «X» por defecto.
 ToggleButton.BUTTON_INNER = "✓"
 
-from .backend import hardware
+from .backend import geo, hardware
 from .backend.catalog import Catalog, load_catalog
 from .backend.config import InstallConfig
 from .backend.desktop import load_profiles
@@ -66,7 +66,7 @@ class IsoInstallApp(App):
                 Binding("ctrl+q", "quit", "Salir", priority=True)]
 
     def __init__(self, cfg: InstallConfig, hw: hardware.Hardware, catalog: Catalog, dry_run: bool,
-                 project: dict) -> None:
+                 project: dict, detect_location: bool = False) -> None:
         super().__init__()
         self.cfg = cfg
         self.hw = hw
@@ -75,9 +75,49 @@ class IsoInstallApp(App):
         self.dry_run = dry_run
         self.project = project
         self.online = False
+        self.detect_location = detect_location   # GeoIP (en las pruebas, apagado: sin red)
+        self.geo: "geo.Guess | None" = None
+        self.region_locked = False               # el usuario eligió región a mano: no se pisa
         self.index = 0
         self.reached = 0
         self.panels = [cls() for cls in STEPS]
+
+    # --- ubicación (GeoIP) -------------------------------------------------------------------
+
+    def locate(self) -> None:
+        """Pregunta la ubicación en segundo plano; se repite al conectar la red si falló."""
+        if self.detect_location and self.geo is None:
+            self.run_worker(self._locate, thread=True, exclusive=True, group="geo")
+
+    def _locate(self) -> None:
+        tz = geo.lookup()
+        if not tz:
+            return
+        from .backend import sysdata
+        g = geo.guess(tz, sysdata.locales(), [c for c, _ in sysdata.xkb_layouts()],
+                      sysdata.console_keymaps(), sysdata.COUNTRIES)
+        self.call_from_thread(self.apply_geo, g)
+
+    def apply_geo(self, g: "geo.Guess") -> None:
+        """La zona horaria y los mirrors siguen a la ubicación; idioma y teclado, solo si la
+        distro no trae los suyos (si los trae, el paso Región ofrece cambiarlos con un botón)."""
+        self.geo = g
+        if not self.region_locked:
+            self.cfg.timezone = g.timezone
+            self.cfg.mirror_country = g.country
+            if "locale" not in self.project.get("defaults", {}):
+                self.use_geo_language()
+        region = self.panels[1]
+        if region.is_mounted:
+            region.load(self.cfg)
+
+    def use_geo_language(self) -> None:
+        g = self.geo
+        if g is None:
+            return
+        self.cfg.locale = g.locale or self.cfg.locale
+        self.cfg.xkb_layout = g.xkb_layout or self.cfg.xkb_layout
+        self.cfg.keymap = g.keymap or self.cfg.keymap
 
     # --- estado común para los pasos ---------------------------------------------------------
 
@@ -119,6 +159,7 @@ class IsoInstallApp(App):
         except OSError:
             pass
         self._go(0)
+        self.locate()
 
     def _render_sidebar(self) -> None:
         sb = self.query_one("#sidebar", OptionList)
@@ -254,7 +295,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.config and args.yes:
         return _unattended(cfg, hw, catalog, dry_run)
 
-    IsoInstallApp(cfg, hw, catalog, dry_run, project).run()
+    IsoInstallApp(cfg, hw, catalog, dry_run, project, detect_location=not args.config).run()
     return 0
 
 

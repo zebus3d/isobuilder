@@ -591,3 +591,20 @@ PartitionDialog {
 #part-guide-text {
     padding: 0 1 1 1;
 }
+
+#geo-row {
+    height: auto;
+    border-left: thick $primary;
+    background: $primary 8%;
+    padding: 0 0 0 2;
+    margin-bottom: 1;
+}
+
+#geo-hint {
+    width: 1fr;
+    padding: 0 1 0 0;
+}
+
+#geo-use {
+    width: auto;
+}
