@@ -15,6 +15,7 @@ from .desktop import DesktopProfile
 from .disk import Layout, PlanError, build_disk_step
 from .drivers import NVIDIA_AUR_PACKAGES, TOUCHPAD_XORG, DriverPlan, choose_drivers
 from .hardware import Hardware
+from .mirrors import mirror_args  # noqa: F401 - antes vivía aquí; las pruebas lo importan de aquí
 
 # Ayudante de AUR: solo se instala si el sistema lleva algo de AUR (Brave, NVIDIA antiguos…),
 # para poder actualizarlo. Viaja precompilado en el repo local de la ISO.
@@ -68,6 +69,10 @@ def build_plan(cfg: InstallConfig, hw: Hardware, profiles: dict[str, DesktopProf
         packages.append(AUR_HELPER)
     services = _services(cfg, hw, lay, desktop, sw_services, drivers)
 
+    system = _system_step(cfg, sw_repos, drivers, hw.laptop, catalog.mime_defaults(selected), packages)
+    if desktop.look_and_feel:
+        # Como EndeavourOS: startplasma ve el paquete y deja sus valores en ~/.config/kdedefaults.
+        system.add(WriteFile("/etc/xdg/kdeglobals", f"[KDE]\nLookAndFeelPackage={desktop.look_and_feel}\n"))
     steps = [
         _prepare_step(cfg, sw_repos),
         disk_step,
@@ -75,7 +80,7 @@ def build_plan(cfg: InstallConfig, hw: Hardware, profiles: dict[str, DesktopProf
         _fstab_step(lay),
         _locale_step(cfg),
         _users_step(cfg),
-        _system_step(cfg, sw_repos, drivers, hw.laptop, catalog.mime_defaults(selected), packages),
+        system,
         _bootloader_step(cfg, hw, lay, drivers.kernel_params),
     ]
     if cfg.disk.snapshots:
@@ -135,16 +140,6 @@ def _services(cfg: InstallConfig, hw: Hardware, lay: Layout, desktop: DesktopPro
     return list(dict.fromkeys(svcs))
 
 
-def mirror_args(country: str) -> list[str]:
-    """Los 10 mirrors más rápidos ahora mismo, de los 25 sincronizados hace menos de 12 h (del país
-    si lo hay, si no de todo el mundo). La velocidad se mide en paralelo y con timeouts cortos:
-    tarda segundos, no minutos."""
-    args = ["--country", country] if country else []
-    return args + ["--protocol", "https", "--age", "12", "--latest", "25", "--fastest", "10",
-                   "--sort", "rate", "--threads", "8", "--connection-timeout", "3",
-                   "--download-timeout", "5"]
-
-
 def reflector_conf(country: str) -> str:
     """Para reflector.timer del sistema instalado: la misma elección cada semana."""
     lines = ["# Lo usa reflector.timer (cada semana): los mirrors más rápidos.",
@@ -159,10 +154,11 @@ def _prepare_step(cfg: InstallConfig, repos: list[str]) -> Step:
     """En el sistema live: hora, mirrors, llavero y repos extra antes de descargar nada."""
     step = Step("prepare", "Preparar el entorno de instalación")
     step.add(Cmd("timedatectl", "set-ntp", "true", check=False))
-    # Con Internet ya, se miden los mirrors en ese momento; pacstrap copia la lista al sistema.
-    # Si falla, se queda la de la ISO (la ordena reflector.service al arrancar).
-    step.add(Cmd("reflector", *mirror_args(cfg.mirror_country), "--save", "/etc/pacman.d/mirrorlist",
-                 check=False))
+    # Con Internet ya, se miden los mirrors en ese momento (si el país tiene pocos, también los del
+    # mundo) y la velocidad, que decide las descargas en paralelo; pacstrap copia la lista al
+    # sistema. Si falla, se queda la de la ISO (la ordena reflector.service al arrancar).
+    step.add(Cmd("python3", "-m", "isoinstall.backend.mirrors", "live",
+                 *([cfg.mirror_country] if cfg.mirror_country else []), check=False))
     if "multilib" in repos:
         step.add(Cmd("sed", "-i", ENABLE_MULTILIB, "/etc/pacman.conf"))
     step.add(Cmd("pacman", "-Sy", "--noconfirm", "--needed", "archlinux-keyring", check=False))
@@ -240,8 +236,8 @@ def _system_step(cfg: InstallConfig, repos: list[str], drivers: DriverPlan, lapt
                            "vm.watermark_scale_factor = 125\nvm.page-cluster = 0\n"))
     else:
         step.add(WriteFile("/etc/systemd/zram-generator.conf", ""))
-    step.add(chroot("sed", "-i", "s/^#Color/Color/; s/^#ParallelDownloads.*/ParallelDownloads = 5/",
-                    "/etc/pacman.conf"))
+    # Color, ILoveCandy y las descargas en paralelo que se midieron en el live.
+    step.add(Cmd("python3", "-m", "isoinstall.backend.mirrors", "target", check=False))
     if "multilib" in repos:
         step.add(chroot("sed", "-i", ENABLE_MULTILIB, "/etc/pacman.conf"))
     if drivers.remove_kms_hook:

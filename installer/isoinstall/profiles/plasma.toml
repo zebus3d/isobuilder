@@ -9,3 +9,5 @@ packages = [
   "noto-fonts", "noto-fonts-emoji", "noto-fonts-cjk", "bluez", "bluez-utils",
 ]
 services = ["bluetooth"]
+# Tema oscuro de serie. Plasma lo aplica a cada usuario al entrar, salvo lo que él haya cambiado.
+look_and_feel = "org.kde.breezedark.desktop"

@@ -26,6 +26,8 @@ class DesktopProfile:
     display_manager: str = ""
     packages: list[str] = field(default_factory=list)
     services: list[str] = field(default_factory=list)
+    # Tema global de Plasma de serie para todos los usuarios (/etc/xdg/kdeglobals); "" = el suyo.
+    look_and_feel: str = ""
 
 
 def load_profiles(dirs: list[Path] | None = None) -> dict[str, DesktopProfile]:
@@ -55,11 +57,12 @@ def _resolve(pid: str, raw: dict[str, dict], seen: set[str]) -> DesktopProfile:
         p = _resolve(parent, raw, seen)
         base = DesktopProfile(id=pid, name=p.name, description=p.description, order=p.order,
                               display_manager=p.display_manager, packages=list(p.packages),
-                              services=list(p.services))
+                              services=list(p.services), look_and_feel=p.look_and_feel)
     base.name = data.get("name", base.name)
     base.description = data.get("description", base.description)
     base.order = int(data.get("order", base.order))
     base.display_manager = data.get("display_manager", base.display_manager)
+    base.look_and_feel = data.get("look_and_feel", base.look_and_feel)
     for pkg in data.get("packages", []):
         if pkg not in base.packages:
             base.packages.append(pkg)

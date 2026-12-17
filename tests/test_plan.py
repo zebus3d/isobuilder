@@ -295,3 +295,48 @@ def test_mirrors_ranked_by_speed_with_and_without_country():
     world = mirror_args("")
     assert "--country" not in world and "--fastest" in world
     assert '--country "Spain"' in reflector_conf("Spain") and "--country" not in reflector_conf("")
+
+
+def test_mirrors_fall_back_to_world_and_tune_parallel(tmp_path, monkeypatch):
+    """Paraguay tiene un solo mirror: se miden también los del mundo (primero), la velocidad
+    decide las descargas en paralelo y el sistema instalado hereda todo."""
+    from isoinstall.backend import mirrors as m
+    world = "".join(f"Server = https://w{i}.example/archlinux/$repo/os/$arch\n" for i in range(10))
+    py = "Server = https://py.example/archlinux/$repo/os/$arch\n"
+    monkeypatch.setattr(m, "_reflector", lambda country: py if country else world)
+    monkeypatch.setattr(m, "_speed", lambda server: 9_000_000 if "w0." in server else 1)
+    for name in ("LIVE_MIRRORLIST", "LIVE_PACMAN_CONF", "STATE"):
+        monkeypatch.setattr(m, name, tmp_path / name)
+    m.LIVE_PACMAN_CONF.write_text("[options]\n#Color\nParallelDownloads = 5\n")
+    m.live("PY")
+    listed = m.servers(m.LIVE_MIRRORLIST.read_text())
+    assert listed[0].startswith("https://w0.") and listed[-1].startswith("https://py.")
+    live_conf = m.LIVE_PACMAN_CONF.read_text()
+    assert "ParallelDownloads = 8" in live_conf and "\nColor\n" in live_conf and "ILoveCandy" in live_conf
+
+    root = tmp_path / "mnt"
+    (root / "etc/xdg/reflector").mkdir(parents=True)
+    (root / "etc/pacman.conf").write_text("[options]\n#Color\n#ParallelDownloads = 5\n\n[core]\n")
+    (root / "etc/xdg/reflector/reflector.conf").write_text('--save x\n--country "PY"\n--fastest 10\n')
+    m.target(root)
+    conf = (root / "etc/pacman.conf").read_text()
+    assert conf.count("ParallelDownloads = 8") == 1 and conf.count("ILoveCandy") == 1
+    assert conf.index("ILoveCandy") < conf.index("[core]")
+    assert "--country" not in (root / "etc/xdg/reflector/reflector.conf").read_text()
+
+
+def test_parallel_downloads_by_speed():
+    from isoinstall.backend.mirrors import parallel_for
+    assert [parallel_for(s) for s in (None, 500_000, 3e6, 10e6, 50e6)] == [5, 3, 5, 8, 10]
+
+
+def test_plasma_dark_by_default():
+    """Plasma instalado con Breeze Dark para todos (lo aplica startplasma); otros escritorios, nada."""
+    from isoinstall.backend.actions import WriteFile
+    c = cfg()
+    c.desktop = "plasma"
+    files = {a.path: a.content for s in build_plan(c, hw(), PROFILES, CATALOG).steps
+             for a in s.actions if isinstance(a, WriteFile)}
+    assert files["/etc/xdg/kdeglobals"] == "[KDE]\nLookAndFeelPackage=org.kde.breezedark.desktop\n"
+    c.desktop = "xfce"
+    assert "/etc/xdg/kdeglobals" not in flat(build_plan(c, hw(), PROFILES, CATALOG))
