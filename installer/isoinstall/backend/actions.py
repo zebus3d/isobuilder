@@ -26,15 +26,19 @@ class Cmd:
     destructive: bool = False
     # Si se indica, la salida estándar se AÑADE a este fichero del destino (p. ej. genfstab).
     stdout_to: str | None = None
+    # Códigos de salida que cuentan como éxito (e2fsck -p devuelve 1 si corrigió algo).
+    ok_codes: tuple[int, ...] = (0,)
 
     def __init__(self, *argv: str, stdin: str | None = None, secret_stdin: bool = False,
-                 check: bool = True, destructive: bool = False, stdout_to: str | None = None) -> None:
+                 check: bool = True, destructive: bool = False, stdout_to: str | None = None,
+                 ok_codes: tuple[int, ...] = (0,)) -> None:
         object.__setattr__(self, "argv", tuple(argv))
         object.__setattr__(self, "stdin", stdin)
         object.__setattr__(self, "secret_stdin", secret_stdin)
         object.__setattr__(self, "check", check)
         object.__setattr__(self, "destructive", destructive)
         object.__setattr__(self, "stdout_to", stdout_to)
+        object.__setattr__(self, "ok_codes", tuple(ok_codes))
 
     def display(self) -> str:
         import shlex

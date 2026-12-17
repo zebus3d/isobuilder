@@ -10,7 +10,7 @@ import subprocess
 
 from rich.table import Table
 from rich.text import Text
-from textual import on
+from textual import on, work
 from textual.app import ComposeResult
 from textual.binding import Binding
 from textual.containers import Horizontal, Vertical
@@ -20,6 +20,7 @@ from textual.widgets import Button, DataTable, Input, Select, Static, Switch
 
 from ..keys import hotkey
 from ..backend import partedit as pe
+from ..backend import resize
 from ..backend.config import DiskConfig
 from ..backend.hardware import GIB, MIB, Disk, detect_disks, human_size
 from .diskbar import FREE, STYLE, columns, describe, kind_of
@@ -156,6 +157,85 @@ class PartitionDialog(ModalScreen):
                       "format": self.query_one("#pd-format", Switch).value})
 
 
+class ShrinkDialog(ModalScreen):
+    """Encoger una partición que ya existe: explica el caso seguro y pide el tamaño nuevo."""
+
+    BINDINGS = [Binding("escape", "dismiss_none", "Cancelar", key_display="Esc"),
+                hotkey("Cancelar", "dismiss_none", show=False)]
+
+    def __init__(self, region: pe.Region, disk: Disk, info: resize.Probe, max_bytes: int) -> None:
+        super().__init__()
+        self.target, self.target_disk, self.info, self.max_bytes = region, disk, info, max_bytes
+
+    def compose(self) -> ComposeResult:
+        r, info = self.target, self.info
+        top = min(self.max_bytes, info.size) - resize.MIN_FREED
+        now = r.size if r.shrink else info.size
+        with Vertical(id="pd-box"):
+            yield Static(f"Encoger {r.path} · {info.filesystem} · {human_size(info.size)}",
+                         classes="dialog-title")
+            yield Static(resize.SAFE_CASE, classes="step-help")
+            if info.filesystem == "ntfs":
+                yield Static(resize.NTFS_NOTE, classes="step-help")
+            yield Static(f"Ocupado: unos {human_size(info.used)}. Se puede dejar entre "
+                         f"{info.minimum / GIB:.1f} y {top / GIB:.1f} GiB (el mínimo ya lleva "
+                         "margen para que siga funcionando).", classes="step-help")
+            yield Static("Tamaño nuevo (GiB)", classes="field-label")
+            yield Input(f"{now / GIB:.1f}" if r.shrink else "", id="sd-size", type="number",
+                        placeholder=f"Entre {info.minimum / GIB:.1f} y {top / GIB:.1f}",
+                        tooltip="Lo que se queda la partición. Lo que le quites queda libre "
+                                "detrás de ella, para Linux.")
+            yield Static("", id="sd-note", classes="step-help")
+            with Horizontal(id="pd-buttons"):
+                if r.shrink:
+                    yield Button("No encogerla", id="sd-undo",
+                                 tooltip="Deja la partición del tamaño que tiene ahora.")
+                yield Static("", classes="spacer")
+                yield Button("Cancelar", id="sd-cancel")
+                yield Button("Encoger", id="sd-ok", variant="primary")
+
+    def on_mount(self) -> None:
+        self._update()
+
+    def _value(self) -> float | None:
+        raw = self.query_one("#sd-size", Input).value.strip().replace(",", ".")
+        try:
+            return float(raw) if raw else None
+        except ValueError:
+            return None
+
+    @on(Input.Changed, "#sd-size")
+    def _update(self) -> None:
+        v = self._value()
+        note = ""
+        if v is not None:
+            freed = self.info.size - v * GIB
+            note = f"Quedarán libres unos {human_size(max(0, int(freed)))} detrás de ella."
+        self.query_one("#sd-note", Static).update(note)
+
+    def action_dismiss_none(self) -> None:
+        self.dismiss(None)
+
+    @on(Button.Pressed, "#sd-cancel")
+    def _cancel(self) -> None:
+        self.dismiss(None)
+
+    @on(Button.Pressed, "#sd-undo")
+    def _undo(self) -> None:
+        self.dismiss({"size": self.info.size})
+
+    @on(Button.Pressed, "#sd-ok")
+    def _ok(self) -> None:
+        v = self._value()
+        top = min(self.max_bytes, self.info.size) - resize.MIN_FREED
+        size = resize.round_up_mib(int(v * GIB)) if v is not None else 0
+        if v is None or size < self.info.minimum or size > top:
+            self.query_one("#sd-note", Static).update(
+                f"[b $error]Pon un tamaño entre {self.info.minimum / GIB:.1f} y {top / GIB:.1f} GiB.[/]")
+            return
+        self.dismiss({"size": size})
+
+
 class PartitionEditor(Vertical):
     """El editor dentro del paso Disco (modo manual)."""
 
@@ -183,6 +263,10 @@ class PartitionEditor(Vertical):
                          tooltip="Crea una partición en el espacio libre elegido.")
             yield Button("Usar como…", id="pe-use",
                          tooltip="Elige para qué se usa la partición: sistema, tus archivos, EFI…")
+            yield Button("Encoger…", id="pe-shrink",
+                         tooltip="Hace sitio para Linux encogiendo una partición que ya existe "
+                                 "(Windows u otro Linux)\nsin perder sus datos: solo se mueve su "
+                                 "final. ntfs, ext4 y btrfs.")
             yield Button("Borrar", id="pe-del",
                          tooltip="Borra la partición elegida (al instalar). Tecla Supr.")
             yield Static("", classes="spacer")
@@ -208,12 +292,12 @@ class PartitionEditor(Vertical):
 
     def load(self, d: DiskConfig, device: str) -> None:
         self.d = DiskConfig(partitions=list(d.partitions), wipe=list(d.wipe), delete=list(d.delete),
-                            create=list(d.create), filesystem=d.filesystem)
+                            create=list(d.create), shrink=list(d.shrink), filesystem=d.filesystem)
         options = [(disk.describe(), disk.path) for disk in self.hw.disks]
         sel = self.query_one("#pe-disk", Select)
         sel.set_options(options)
         paths = [p for _, p in options]
-        touched = [n.device for n in self.d.create] + self.d.wipe
+        touched = [n.device for n in self.d.create] + [s.device for s in self.d.shrink] + self.d.wipe
         pick = next((p for p in touched if p in paths), device if device in paths else
                     (paths[0] if paths else None))
         if pick:
@@ -223,6 +307,7 @@ class PartitionEditor(Vertical):
     def export(self, d: DiskConfig) -> None:
         d.partitions, d.wipe, d.delete, d.create = (list(self.d.partitions), list(self.d.wipe),
                                                     list(self.d.delete), list(self.d.create))
+        d.shrink = list(self.d.shrink)
 
     @property
     def disk(self) -> Disk | None:
@@ -255,6 +340,9 @@ class PartitionEditor(Vertical):
                 name = "EFI" if r.part.is_esp else region_name(r, disk)
                 fs = r.part.fstype
                 now = name + (f" · {fs}" if fs and fs.lower() not in name.lower() else "")
+                if r.shrink:
+                    was = human_size(r.part.size * disk.sector_size)
+                    now = Text.assemble(now, (f" · se encoge (era {was})", "italic"))
             elif r.kind == "new":
                 now = Text("nueva", style="italic")
             table.add_row(Text("■", style=color), r.path or Text("Espacio libre", style="dim"),
@@ -300,6 +388,7 @@ class PartitionEditor(Vertical):
         can_edit = bool(disk) and pe.editable(disk, self.d)
         self.query_one("#pe-new", Button).disabled = not (r and r.kind == "free" and can_edit)
         self.query_one("#pe-use", Button).disabled = not (r and r.kind != "free")
+        self.query_one("#pe-shrink", Button).disabled = not (r and r.kind == "part" and can_edit)
         delete = self.query_one("#pe-del", Button)
         delete.disabled = not (r and r.kind != "free" and can_edit)
         delete.label = "Quitar" if r and r.kind == "new" else "Borrar"
@@ -313,6 +402,7 @@ class PartitionEditor(Vertical):
     def _touched(self, disk: Disk) -> bool:
         paths = {p.path for p in disk.partitions}
         return disk.path in self.d.wipe or any(n.device == disk.path for n in self.d.create) or \
+            any(s.device == disk.path for s in self.d.shrink) or \
             any(p in paths for p in self.d.delete) or any(a.path in paths for a in self.d.partitions)
 
     def _changed(self, keep: str = "", msg: str = "") -> None:
@@ -364,6 +454,8 @@ class PartitionEditor(Vertical):
             self.open_dialog()
         elif bid == "pe-del":
             self._delete()
+        elif bid == "pe-shrink":
+            self._shrink()
         elif bid == "pe-auto":
             msg = pe.suggest(disk, self.d, self.hw.uefi, self.d.filesystem or "btrfs", self.hw.disks)
             if msg.startswith("!"):
@@ -407,6 +499,56 @@ class PartitionEditor(Vertical):
                 self._changed(r.path)
 
         self.app.push_screen(PartitionDialog(r, disk, self.d.filesystem or "btrfs"), done)
+
+    def _shrink(self) -> None:
+        r, disk = self.selected, self.disk
+        if r is None or disk is None or r.kind != "part":
+            return
+        if why := resize.why_not(r.part):
+            self.app.notify(why, title="No se puede encoger", severity="warning", timeout=8)
+            return
+        self.query_one("#pe-msg", Static).update(f"Mirando cuánto se puede encoger {r.path}…")
+        self._probe(r, disk)
+
+    @work(thread=True, exclusive=True, group="shrink-probe")
+    def _probe(self, r: pe.Region, disk: Disk) -> None:
+        if getattr(self.app, "dry_run", False):
+            # Modo prueba: no se leen los discos de verdad; un mínimo inventado (40 %).
+            size = r.part.size * disk.sector_size
+            used = size * 4 // 10
+            info = resize.Probe(True, (r.part.fstype or "").lower(), size,
+                                resize.round_up_mib(used + resize.margin(r.part.fstype, used)), used)
+            if info.minimum > size - resize.MIN_FREED:
+                info = resize.Probe(False, info.filesystem, size, why="Es demasiado pequeña.")
+        else:
+            info = resize.probe(r.part, disk.sector_size)
+        self.app.call_from_thread(self._probed, r, disk, info)
+
+    def _probed(self, r: pe.Region, disk: Disk, info: resize.Probe) -> None:
+        self.query_one("#pe-msg", Static).update("")
+        if not info.ok:
+            self.app.notify(info.why, title=f"No se puede encoger {r.path}", severity="warning",
+                            timeout=12)
+            return
+        max_bytes = (pe.shrink_max_end(disk, r, self.d) - r.start + 1) * disk.sector_size
+
+        def done(result: dict | None) -> None:
+            if not result:
+                return
+            try:
+                s = pe.shrink(disk, r, result["size"], info.filesystem, self.d)
+            except ValueError as exc:
+                self.app.notify(str(exc), severity="warning")
+                return
+            if s is None:
+                self._changed(r.path, f"{r.path} se queda como está.")
+            else:
+                freed = human_size((s.old_end - s.end) * disk.sector_size)
+                self._changed(f"free:{disk.path}:{(s.end + 1 + pe.ALIGN - 1) // pe.ALIGN * pe.ALIGN}",
+                              f"{r.path} se encogerá al instalar: quedan {freed} libres. Elige el "
+                              "hueco y pulsa «Nueva partición» o «Rellenar automáticamente».")
+
+        self.app.push_screen(ShrinkDialog(r, disk, info, max_bytes), done)
 
     def _cfdisk(self, disk: Disk) -> None:
         if getattr(self.app, "dry_run", False):

@@ -59,7 +59,7 @@ def _release(step: Step, cfg: InstallConfig, hw: Hardware) -> None:
     si no, sgdisk o mkfs fallarían a medias con «device busy»."""
     d = cfg.disk
     if d.mode == "manual":
-        devices = set(d.wipe) | {n.device for n in d.create} | \
+        devices = set(d.wipe) | {n.device for n in d.create} | {s.device for s in d.shrink} | \
             {dk.path for dk in hw.disks for p in dk.partitions
              if p.path in d.delete or any(a.path == p.path and a.format for a in d.partitions)}
     else:
@@ -121,7 +121,7 @@ def _alongside(step: Step, cfg: InstallConfig, hw: Hardware, label: str) -> Layo
     need = (cfg.disk.root_size_gib or 0) * GIB
     if size * disk.sector_size < max(need, 20 * GIB):
         raise PlanError("No hay suficiente espacio libre (mínimo 20 GiB). "
-                        "Reduce antes la otra partición desde su propio sistema.")
+                        "Haz sitio en el modo manual con «Encoger…» sobre la otra partición.")
     esp = disk.esp
     if esp is None:
         raise PlanError("No se encuentra la partición EFI del otro sistema.")
@@ -145,10 +145,32 @@ def _alongside(step: Step, cfg: InstallConfig, hw: Hardware, label: str) -> Layo
 # --- manual: lo apuntado en el editor de particiones (o hecho con cfdisk) ----------------------
 
 
-def _table_changes(step: Step, cfg: InstallConfig, hw: Hardware) -> None:
-    """Vaciar discos, borrar y crear particiones, en ese orden; como lo apuntó el editor."""
+def _shrinks(step: Step, cfg: InstallConfig, hw: Hardware) -> list[str]:
+    """Encoger particiones (solo su final), lo primero de todo: si falla, no se ha borrado ni
+    creado nada más. Se vuelve a comprobar contra el disco real lo que apuntó el editor."""
+    from .resize import RESIZABLE, shrink_cmds
     d = cfg.disk
-    touched: list[str] = []
+    touched = []
+    for s in d.shrink:
+        disk, part = next(((dk, p) for dk in hw.disks for p in dk.partitions if p.path == s.path),
+                          (None, None))
+        if part is None or disk.path != s.device or part.number != s.number:
+            raise PlanError(f"No se encuentra la partición {s.path} para encogerla.")
+        if s.device in d.wipe or s.path in d.delete:
+            raise PlanError(f"{s.path} se borra: no tiene sentido encogerla.")
+        if s.filesystem not in RESIZABLE or (part.fstype or "").lower() != s.filesystem:
+            raise PlanError(f"{s.path} tiene {part.fstype or 'nada reconocible'}: no se puede encoger.")
+        if s.start != part.start or not (s.start < s.end < part.start + part.size - 1):
+            raise PlanError(f"Encoger {s.path}: solo se puede mover su final, hacia atrás.")
+        step.add(*shrink_cmds(s, disk.sector_size))
+        touched.append(s.device)
+    return touched
+
+
+def _table_changes(step: Step, cfg: InstallConfig, hw: Hardware) -> None:
+    """Encoger, vaciar discos, borrar y crear particiones, en ese orden; como lo apuntó el editor."""
+    d = cfg.disk
+    touched: list[str] = _shrinks(step, cfg, hw)
     for dev in d.wipe:
         step.add(Cmd("wipefs", "-af", dev, destructive=True),
                  Cmd("sgdisk", "--zap-all", dev, destructive=True),

@@ -43,6 +43,16 @@ def partition_guide() -> Group:
         (root, "Sistema  /", "60–100 GiB."),
         (home, "Tus archivos  /home", "El resto. Así puedes reinstalar el sistema sin perder tus "
                                       "documentos: al reinstalar, úsala sin formatear.")])
+    section("Hacer sitio junto a Windows u otro Linux", [
+        (grey, "Encoger…", "Elige su partición y pulsa «Encoger…»: se queda más pequeña, con sus "
+                           "datos, y lo que le quites queda libre detrás para Linux. Funciona con "
+                           "ntfs (Windows), ext4 y btrfs."),
+        (grey, "Por qué es seguro", "Solo se mueve el FINAL de la partición: el principio y los "
+                                    "datos no cambian de sitio. Lo arriesgado es mover el "
+                                    "principio (hay que copiarlo todo) y eso no se hace. Aun así, "
+                                    "haz copia de lo importante."),
+        (grey, "Windows", "Apágalo del todo antes (sin «inicio rápido» ni hibernar) y déjale "
+                          "20–30 GiB libres. Al volver a arrancar hará un chkdsk: es normal.")])
     section("Notas", [
         (swap, "Swap", "No hace falta: se usa swap comprimida en memoria (zram). Crea una del "
                        "tamaño de tu RAM solo si quieres hibernar."),
@@ -77,8 +87,7 @@ class DiskStep(StepPanel):
                               "0 = todo el hueco libre más grande del disco.")
             yield Input("0", id="root-size", type="integer")
         with Vertical(id="disk-manual"):
-            with Collapsible(title="Guía rápida: cómo se suele particionar", id="part-guide",
-                             collapsed=False):
+            with Collapsible(title="Guía rápida: cómo se suele particionar", id="part-guide"):
                 yield Static(partition_guide(), id="part-guide-text")
             yield Static("Elige una fila y usa los botones (o Intro). Hace falta una partición para "
                          "el sistema (/) y, en equipos UEFI, una EFI. Nada se aplica hasta el final.",
@@ -168,7 +177,8 @@ class DiskStep(StepPanel):
             warn.display = True
         elif mode == "alongside" and disk.largest_free_bytes < 20 * GIB:
             warn.update(f"Solo hay {human_size(disk.largest_free_bytes)} libres y hacen falta 20 GiB. "
-                        "Haz sitio antes reduciendo la partición del otro sistema desde ese sistema.")
+                        "Haz sitio en el modo manual: elige la partición del otro sistema y "
+                        "pulsa «Encoger…» (conserva sus datos).")
             warn.display = True
 
     def on_radio_set_changed(self, _event) -> None:
@@ -218,8 +228,8 @@ class DiskStep(StepPanel):
                 if disk.esp is None:
                     errors.append("Ese disco no tiene partición EFI de otro sistema: usa el modo manual.")
                 if disk.largest_free_bytes < 20 * GIB:
-                    errors.append(f"Solo hay {human_size(disk.largest_free_bytes)} libres. Reduce antes "
-                                  "la partición del otro sistema desde ese sistema.")
+                    errors.append(f"Solo hay {human_size(disk.largest_free_bytes)} libres. Haz sitio "
+                                  "en el modo manual con «Encoger…» sobre la partición del otro sistema.")
         else:
             errors += [e for e in cfg.validate(self.state.hw.uefi)
                        if "partición" in e or "montaje" in e]

@@ -1,6 +1,6 @@
 """Editor de particiones: el modelo, sin interfaz.
 
-Los cambios (vaciar un disco, borrar, crear y asignar particiones) se apuntan en el `DiskConfig`
+Los cambios (encoger, vaciar un disco, borrar, crear y asignar particiones) se apuntan en el `DiskConfig`
 y no se ejecuta nada hasta la instalación. Aquí está todo lo que la interfaz necesita para
 dibujar el disco «como quedará» y para cambiarlo, y lo que el plan necesita para ejecutarlo.
 
@@ -13,7 +13,7 @@ from __future__ import annotations
 import uuid
 from dataclasses import dataclass, field
 
-from .config import DiskConfig, NewPartition, PartitionAssignment
+from .config import DiskConfig, NewPartition, PartitionAssignment, ShrinkPartition
 from .hardware import BIOS_BOOT_GUID, ESP_GUID, MIB, Disk, Partition, partition_path
 
 ALIGN = 2048                    # 1 MiB en sectores de 512
@@ -42,6 +42,7 @@ class Region:
     number: int = 0
     part: Partition | None = None
     assignment: PartitionAssignment | None = None
+    shrink: ShrinkPartition | None = None      # si se va a encoger (end ya es el nuevo final)
 
     @property
     def size(self) -> int:
@@ -72,10 +73,12 @@ def regions(disk: Disk, d: DiskConfig) -> list[Region]:
     """El disco como quedará, en orden: particiones (viejas y nuevas) y huecos libres."""
     ss = disk.sector_size
     assigned = {a.path: a for a in d.partitions}
+    shrunk = {s.path: s for s in d.shrink}
     items: list[Region] = []
     for p in kept_partitions(disk, d):
-        items.append(Region("part", disk.path, p.start, p.start + p.size - 1, ss, p.path, p.number, p,
-                            assigned.get(p.path)))
+        s = shrunk.get(p.path)
+        items.append(Region("part", disk.path, p.start, s.end if s else p.start + p.size - 1, ss,
+                            p.path, p.number, p, assigned.get(p.path), s))
     for n in d.create:
         if n.device == disk.path:
             items.append(Region("new", disk.path, n.start, n.end, ss, n.path, n.number, None,
@@ -107,6 +110,7 @@ def wipe(disk: Disk, d: DiskConfig) -> None:
     d.partitions = [a for a in d.partitions if a.path not in paths]
     d.create = [n for n in d.create if n.device != disk.path]
     d.delete = [p for p in d.delete if p not in paths]
+    d.shrink = [s for s in d.shrink if s.device != disk.path]
     if disk.path not in d.wipe:
         d.wipe.append(disk.path)
 
@@ -118,11 +122,13 @@ def reset(disk: Disk, d: DiskConfig) -> None:
     d.create = [n for n in d.create if n.device != disk.path]
     d.delete = [p for p in d.delete if p not in paths]
     d.wipe = [w for w in d.wipe if w != disk.path]
+    d.shrink = [s for s in d.shrink if s.device != disk.path]
 
 
 def remove(region: Region, d: DiskConfig) -> None:
     """Borra una partición (si es nueva, simplemente deja de crearse)."""
     d.partitions = [a for a in d.partitions if a.path != region.path]
+    d.shrink = [s for s in d.shrink if s.path != region.path]
     if region.kind == "new":
         d.create = [n for n in d.create if n.path != region.path]
     elif region.kind == "part" and region.path not in d.delete:
@@ -154,6 +160,36 @@ def create(disk: Disk, free: Region, size_bytes: int, mountpoint: str, filesyste
     d.create.append(new)
     assign(new.path, mountpoint, filesystem, True, d)
     return new
+
+
+def shrink_max_end(disk: Disk, region: Region, d: DiskConfig) -> int:
+    """Hasta dónde puede llegar el final al encoger: el de ahora, o justo antes de la siguiente
+    partición (por si ya se creó una nueva en el hueco que dejó un encogido anterior)."""
+    p = region.part
+    end = p.start + p.size - 1
+    starts = [q.start for q in kept_partitions(disk, d) if q.start > p.start] + \
+             [n.start for n in d.create if n.device == disk.path and n.start > p.start]
+    return min([end] + [s - 1 for s in starts])
+
+
+def shrink(disk: Disk, region: Region, new_bytes: int, filesystem: str,
+           d: DiskConfig) -> ShrinkPartition | None:
+    """Apunta encoger la partición a `new_bytes` (solo se mueve su final). Si queda del tamaño de
+    ahora, se olvida el encogido. Devuelve lo apuntado, o None si no se encoge."""
+    p = region.part
+    if region.kind != "part" or p is None:
+        raise ValueError("Solo se encogen particiones que ya existen.")
+    d.shrink = [s for s in d.shrink if s.path != p.path]
+    old_end = p.start + p.size - 1
+    end = p.start + new_bytes // disk.sector_size - 1
+    if end >= old_end:
+        return None
+    if end > shrink_max_end(disk, region, d):
+        raise ValueError("Se solaparía con la partición nueva que va detrás: quítala antes.")
+    s = ShrinkPartition(disk.path, p.number, p.path, (p.fstype or "").lower(), p.start, end, old_end)
+    s.filesystem = filesystem or s.filesystem
+    d.shrink.append(s)
+    return s
 
 
 def assign(path: str, mountpoint: str, filesystem: str, fmt: bool, d: DiskConfig) -> None:
@@ -219,7 +255,13 @@ def as_partitions(d: DiskConfig) -> dict[str, Partition]:
 def changes(d: DiskConfig, disks: list[Disk]) -> list[str]:
     """Lo que se va a hacer, en frases cortas, para el resumen."""
     from .hardware import human_size
-    lines = [f"vaciar {w} (tabla de particiones nueva: se borra todo)" for w in d.wipe]
+    lines = []
+    for s in d.shrink:
+        ss = next((dk.sector_size for dk in disks if dk.path == s.device), 512)
+        lines.append(f"encoger {s.path} ({s.filesystem}) de "
+                     f"{human_size((s.old_end - s.start + 1) * ss)} a "
+                     f"{human_size((s.end - s.start + 1) * ss)}, conservando sus datos")
+    lines += [f"vaciar {w} (tabla de particiones nueva: se borra todo)" for w in d.wipe]
     lines += [f"borrar {p}" for p in d.delete]
     by_path = {a.path: a for a in d.partitions}
     for n in d.create:

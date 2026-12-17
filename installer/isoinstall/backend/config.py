@@ -42,6 +42,22 @@ class NewPartition:
 
 
 @dataclass
+class ShrinkPartition:
+    """Particionado manual: una partición que ya existe y se encoge moviendo SOLO su final.
+
+    El principio no se mueve y los datos no se copian: es el caso seguro (lo mismo que hacen el
+    Administrador de discos de Windows o el instalador de Ubuntu). Solo ntfs, ext4 y btrfs."""
+
+    device: str                     # /dev/sda
+    number: int
+    path: str                       # /dev/sda3
+    filesystem: str                 # ntfs, ext4 o btrfs
+    start: int                      # sectores (no cambia)
+    end: int                        # nuevo final, sectores, incluido
+    old_end: int                    # final de ahora
+
+
+@dataclass
 class DiskConfig:
     mode: DiskMode = "auto"
     device: str = ""                # /dev/sda (auto y alongside)
@@ -55,6 +71,8 @@ class DiskConfig:
     wipe: list[str] = field(default_factory=list)
     delete: list[str] = field(default_factory=list)
     create: list[NewPartition] = field(default_factory=list)
+    # Particiones que se encogen; se hace lo primero, antes de vaciar, borrar o crear nada.
+    shrink: list[ShrinkPartition] = field(default_factory=list)
 
 
 @dataclass
@@ -118,9 +136,11 @@ class InstallConfig:
         disk = dict(data.pop("disk", {}))
         parts = [PartitionAssignment(**p) for p in disk.pop("partitions", [])]
         new = [NewPartition(**p) for p in disk.pop("create", [])]
+        shrink = [ShrinkPartition(**p) for p in disk.pop("shrink", [])]
         user = UserConfig(**_known(UserConfig, data.pop("user", {})))
         cfg = cls(**_known(cls, data))
-        cfg.disk = DiskConfig(**_known(DiskConfig, disk), partitions=parts, create=new)
+        cfg.disk = DiskConfig(**_known(DiskConfig, disk), partitions=parts, create=new,
+                              shrink=shrink)
         cfg.user = user
         return cfg
 

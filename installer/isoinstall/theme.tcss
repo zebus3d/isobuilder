@@ -529,7 +529,7 @@ OptionList#desktops:focus > .option-list--option-highlighted {
 
 /* --- ventana de partición ------------------------------------------------------------------ */
 
-PartitionDialog {
+PartitionDialog, ShrinkDialog {
     align: center middle;
     background: $background 70%;
 }

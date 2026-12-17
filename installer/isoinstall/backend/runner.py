@@ -129,7 +129,7 @@ class Executor:
         if out_file:
             out_file.close()
         self._proc = None
-        if rc != 0:
+        if rc not in cmd.ok_codes:
             if cmd.check:
                 self._emit(Event("failed", step.key, f"{cmd.display()} → código {rc}"))
                 raise StepFailed(step, cmd, rc, tail)

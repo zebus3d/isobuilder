@@ -126,3 +126,41 @@ async def test_hotkey_works_while_typing(tmp_path, monkeypatch):
         await pilot.press("alt+a")
         await pilot.pause()
         assert app.index == 0
+
+
+async def test_partition_editor_shrink_windows():
+    """«Encoger…» sobre la partición de Windows: diálogo con la explicación, tamaño y hueco libre."""
+    from textual.widgets import DataTable, Input, Select, Static
+    from isoinstall.backend import resize
+    from isoinstall.backend.hardware import GIB
+    from isoinstall.screens.partedit import PartitionEditor, ShrinkDialog
+    app = make_app()
+    async with app.run_test(size=SIZE) as pilot:
+        app._go(3)
+        await pilot.pause()
+        for b in app.query(RadioButton):
+            if b.name == "manual":
+                b.value = True
+        await pilot.pause()
+        ed = app.query_one(PartitionEditor)
+        ed.query_one("#pe-disk", Select).value = "/dev/nvme0n1"
+        await pilot.pause()
+        win = next(i for i, r in enumerate(ed.rows) if r.kind == "part" and r.part.fstype == "ntfs")
+        ed.query_one(DataTable).move_cursor(row=win)
+        await pilot.pause()
+        ed.query_one("#pe-shrink").press()
+        await app.workers.wait_for_complete()
+        await pilot.pause()
+        assert isinstance(app.screen, ShrinkDialog)
+        assert any(resize.SAFE_CASE[:40] in str(s.content) for s in app.screen.query(Static))
+        app.screen.query_one("#sd-size", Input).value = "250"
+        app.screen.query_one("#sd-ok").press()
+        await pilot.pause()
+        assert not isinstance(app.screen, ShrinkDialog)
+        (s,) = ed.d.shrink
+        assert (s.end - s.start + 1) * 512 == 250 * GIB
+        assert ed.selected.kind == "free"                    # se queda en el hueco liberado
+        ed.query_one("#pe-auto").press()
+        await pilot.pause()
+        assert app.panels[3].save(app.cfg) == []
+        assert app.cfg.disk.shrink == ed.d.shrink and app.cfg.disk.create[0].start > s.end
