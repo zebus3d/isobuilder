@@ -19,9 +19,12 @@ NVIDIA_VENDOR = "10de"
 NVIDIA_BRANCH_PACKAGES = {
     "open": {"pkgs": ["nvidia-open-dkms", "nvidia-utils", "nvidia-settings"],
              "lib32": ["lib32-nvidia-utils"]},
-    "580xx": {"pkgs": ["nvidia-580xx-dkms", "nvidia-580xx-utils", "nvidia-580xx-settings"],
+    # Las ramas antiguas van sin nvidia-XXXxx-settings (el panel de ajustes): para compilarlo hace
+    # falta tener instalado ese mismo driver, y el builder no instala drivers en el equipo de quien
+    # construye la ISO. El driver funciona igual sin el panel.
+    "580xx": {"pkgs": ["nvidia-580xx-dkms", "nvidia-580xx-utils"],
               "lib32": ["lib32-nvidia-580xx-utils"]},
-    "470xx": {"pkgs": ["nvidia-470xx-dkms", "nvidia-470xx-utils", "nvidia-470xx-settings"],
+    "470xx": {"pkgs": ["nvidia-470xx-dkms", "nvidia-470xx-utils"],
               "lib32": ["lib32-nvidia-470xx-utils"]},
     "nouveau": {"pkgs": ["mesa", "vulkan-nouveau"], "lib32": ["lib32-mesa"]},
 }
