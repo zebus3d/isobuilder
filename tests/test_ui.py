@@ -70,3 +70,32 @@ async def test_users_validation():
         app.query_one("#pass2", Input).value = "b"
         await goto_next(pilot)
         assert app.index == 7  # contraseñas distintas
+
+
+async def test_partition_editor_autofill_and_dialog():
+    from textual.widgets import DataTable, Select
+    from isoinstall.screens.partedit import PartitionDialog, PartitionEditor
+    app = make_app()
+    async with app.run_test(size=SIZE) as pilot:
+        app._go(3)
+        await pilot.pause()
+        for b in app.query(RadioButton):
+            if b.name == "manual":
+                b.value = True
+        await pilot.pause()
+        ed = app.query_one(PartitionEditor)
+        ed.query_one("#pe-disk", Select).value = "/dev/nvme0n1"
+        await pilot.pause()
+        assert ed.selected.kind == "free"                      # el hueco grande, elegido de serie
+        ed.query_one(DataTable).focus()
+        await pilot.press("enter")                             # Intro en un hueco: nueva partición
+        await pilot.pause()
+        assert isinstance(app.screen, PartitionDialog)
+        await pilot.press("escape")
+        await pilot.pause()
+        ed.query_one("#pe-auto").press()
+        await pilot.pause()
+        uses = {a.mountpoint: a.path for a in ed.d.partitions}
+        assert uses["/efi"] == "/dev/nvme0n1p1" and uses["/"] == ed.d.create[0].path
+        assert app.panels[3].save(app.cfg) == []
+        assert app.cfg.disk.create and app.cfg.disk.mode == "manual"

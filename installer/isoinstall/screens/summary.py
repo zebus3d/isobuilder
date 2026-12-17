@@ -45,10 +45,14 @@ class SummaryStep(StepPanel):
         table = Table.grid(padding=(0, 3))
         table.add_column(style="bold", no_wrap=True)
         table.add_column()
-        disk_line = f"{d.device or 'particiones elegidas'} · {modes[d.mode]}\n" \
+        where = "particiones elegidas a mano" if d.mode == "manual" else f"{d.device} · {modes[d.mode]}"
+        disk_line = f"{where}\n" \
             f"raíz {plan.layout.root} en {plan.layout.root_fs}" \
             + (" con snapshots" if d.snapshots else "") \
             + (f" · EFI {plan.layout.esp} en {plan.layout.esp_mount}" if plan.layout.esp else "")
+        if d.mode == "manual":
+            from ..backend.partedit import changes
+            disk_line += "".join(f"\n· {c}" for c in changes(d, hw.disks))
         user = cfg.user.username + (" · administrador (sudo)" if cfg.user.sudo else "") \
             + (" · root bloqueado" if cfg.lock_root else "")
         for key, value in [

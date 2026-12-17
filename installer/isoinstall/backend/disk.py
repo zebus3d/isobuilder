@@ -42,6 +42,7 @@ def esp_mountpoint(cfg: InstallConfig) -> str:
 def build_disk_step(cfg: InstallConfig, hw: Hardware, label: str = "root") -> tuple[Step, Layout]:
     step = Step("disk", "Preparar el disco")
     mode = cfg.disk.mode
+    _release(step, cfg, hw)
     if mode == "auto":
         layout = _auto(step, cfg, hw, label)
     elif mode == "alongside":
@@ -51,6 +52,26 @@ def build_disk_step(cfg: InstallConfig, hw: Hardware, label: str = "root") -> tu
     else:
         raise PlanError(f"Modo de disco desconocido: {mode}")
     return step, layout
+
+
+def _release(step: Step, cfg: InstallConfig, hw: Hardware) -> None:
+    """Suelta lo que el live tenga en uso de los discos que se van a tocar (montajes y swap):
+    si no, sgdisk o mkfs fallarían a medias con «device busy»."""
+    d = cfg.disk
+    if d.mode == "manual":
+        devices = set(d.wipe) | {n.device for n in d.create} | \
+            {dk.path for dk in hw.disks for p in dk.partitions
+             if p.path in d.delete or any(a.path == p.path and a.format for a in d.partitions)}
+    else:
+        devices = {d.device}
+    for disk in hw.disks:
+        if disk.path not in devices:
+            continue
+        for p in disk.partitions:
+            if p.fstype == "swap":
+                step.add(Cmd("swapoff", p.path, check=False))
+            elif p.mountpoint:
+                step.add(Cmd("umount", "-R", p.mountpoint, check=False))
 
 
 # --- automático: borra el disco entero ---------------------------------------------------------
@@ -121,13 +142,49 @@ def _alongside(step: Step, cfg: InstallConfig, hw: Hardware, label: str) -> Layo
     return lay
 
 
-# --- manual: el usuario ya ha particionado (cfdisk) y asigna puntos de montaje ----------------
+# --- manual: lo apuntado en el editor de particiones (o hecho con cfdisk) ----------------------
+
+
+def _table_changes(step: Step, cfg: InstallConfig, hw: Hardware) -> None:
+    """Vaciar discos, borrar y crear particiones, en ese orden; como lo apuntó el editor."""
+    d = cfg.disk
+    touched: list[str] = []
+    for dev in d.wipe:
+        step.add(Cmd("wipefs", "-af", dev, destructive=True),
+                 Cmd("sgdisk", "--zap-all", dev, destructive=True),
+                 Cmd("sgdisk", "-o", dev, destructive=True))
+        touched.append(dev)
+    for path in d.delete:
+        disk, part = next(((dk, p) for dk in hw.disks for p in dk.partitions if p.path == path),
+                          (None, None))
+        if part is None:
+            raise PlanError(f"No se encuentra la partición {path}.")
+        step.add(Cmd("sgdisk", f"-d{part.number}", disk.path, destructive=True))
+        touched.append(disk.path)
+    labels = {"/": "root", "/home": "home", "/efi": "EFI", "swap": "swap", "biosboot": "BIOS"}
+    uses = {a.path: a.mountpoint for a in d.partitions}
+    for n in d.create:
+        label = labels.get(uses.get(n.path, ""), "data")
+        step.add(Cmd("sgdisk", f"-n{n.number}:{n.start}:{n.end}", f"-t{n.number}:{n.type_code}",
+                     f"-c{n.number}:{label}", f"-u{n.number}:{n.partuuid}", n.device, destructive=True))
+        touched.append(n.device)
+    for dev in dict.fromkeys(touched):
+        step.add(Cmd("partprobe", dev, check=False))
+    if touched:
+        step.add(Cmd("udevadm", "settle"))
 
 
 def _manual(step: Step, cfg: InstallConfig, hw: Hardware) -> Layout:
+    from .partedit import as_partitions
     lay = Layout(keeps_other_os=True)
-    parts = cfg.disk.partitions
-    known = {p.path: (d, p) for d in hw.disks for p in d.partitions}
+    _table_changes(step, cfg, hw)
+    parts = [a for a in cfg.disk.partitions if a.mountpoint != "biosboot"]
+    gone = set(cfg.disk.delete) | {p.path for dk in hw.disks if dk.path in cfg.disk.wipe
+                                   for p in dk.partitions}
+    known = {p.path: (d, p) for d in hw.disks for p in d.partitions if p.path not in gone}
+    for path, p in as_partitions(cfg.disk).items():
+        dev = next(n.device for n in cfg.disk.create if n.path == path)
+        known[path] = (hw.disk(dev), p)
     for a in parts:
         if a.path not in known:
             raise PlanError(f"No se encuentra la partición {a.path}.")

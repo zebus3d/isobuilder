@@ -87,14 +87,20 @@ def after(disk: Disk, mode: str, distro: str, root_size_gib: int = 0) -> list[Se
     return current(disk)
 
 
-def bar(segs: list[Segment], width: int, new_color: str = "") -> Text:
-    """La barra a escala; cada segmento mide al menos 1 columna para que se vea."""
-    total = sum(s.size for s in segs) or 1
-    cols = [max(1, round(s.size / total * width)) for s in segs]
-    while sum(cols) > width:                       # ajustar el redondeo
+def columns(sizes: list[int], width: int) -> list[int]:
+    """Columnas de cada trozo a escala; cada uno mide al menos 1 para que se vea."""
+    total = sum(sizes) or 1
+    cols = [max(1, round(s / total * width)) for s in sizes]
+    while sum(cols) > width and max(cols) > 1:     # ajustar el redondeo
         cols[cols.index(max(cols))] -= 1
     while sum(cols) < width:
         cols[cols.index(max(cols))] += 1
+    return cols
+
+
+def bar(segs: list[Segment], width: int, new_color: str = "") -> Text:
+    """La barra a escala."""
+    cols = columns([s.size for s in segs], width)
     out = Text()
     for s, n in zip(segs, cols):
         color = new_color if s.kind == NEW and new_color else STYLE[s.kind]

@@ -20,12 +20,25 @@ Shell = Literal["bash", "zsh", "fish"]
 
 @dataclass
 class PartitionAssignment:
-    """Particionado manual: qué hacer con una partición ya existente."""
+    """Particionado manual: qué hacer con una partición (ya existente o de las nuevas)."""
 
     path: str                       # /dev/sda3
-    mountpoint: str                 # "/", "/home", "/efi", "/boot", "swap"
+    mountpoint: str                 # "/", "/home", "/efi", "/boot", "swap", "biosboot"
     format: bool = False
     filesystem: str = "ext4"        # ext4, btrfs, xfs, vfat, swap
+
+
+@dataclass
+class NewPartition:
+    """Particionado manual: una partición que se creará al instalar."""
+
+    device: str                     # /dev/sda
+    number: int
+    start: int                      # sectores
+    end: int                        # sectores, incluido
+    path: str                       # /dev/sda4
+    partuuid: str = ""
+    type_code: str = "8300"         # código de sgdisk
 
 
 @dataclass
@@ -37,6 +50,11 @@ class DiskConfig:
     swap: Literal["zram", "none"] = "zram"
     root_size_gib: int = 0          # alongside: 0 = todo el hueco libre más grande
     partitions: list[PartitionAssignment] = field(default_factory=list)  # manual
+    # Manual, editor de particiones: discos que se vacían (GPT nueva), particiones que se
+    # borran y particiones que se crean. Se aplican en ese orden, al instalar.
+    wipe: list[str] = field(default_factory=list)
+    delete: list[str] = field(default_factory=list)
+    create: list[NewPartition] = field(default_factory=list)
 
 
 @dataclass
@@ -99,9 +117,10 @@ class InstallConfig:
         data = dict(data)
         disk = dict(data.pop("disk", {}))
         parts = [PartitionAssignment(**p) for p in disk.pop("partitions", [])]
+        new = [NewPartition(**p) for p in disk.pop("create", [])]
         user = UserConfig(**_known(UserConfig, data.pop("user", {})))
         cfg = cls(**_known(cls, data))
-        cfg.disk = DiskConfig(**_known(DiskConfig, disk), partitions=parts)
+        cfg.disk = DiskConfig(**_known(DiskConfig, disk), partitions=parts, create=new)
         cfg.user = user
         return cfg
 
@@ -125,7 +144,7 @@ class InstallConfig:
                 errors.append("Falta una partición montada en /.")
             if uefi and not ({"/efi", "/boot"} & set(mps)):
                 errors.append("Con UEFI hace falta una partición EFI montada en /efi o /boot.")
-            dup = {m for m in mps if m != "swap" and mps.count(m) > 1}
+            dup = {m for m in mps if m not in ("swap", "biosboot") and mps.count(m) > 1}
             if dup:
                 errors.append(f"Puntos de montaje repetidos: {', '.join(sorted(dup))}.")
         if d.snapshots and self.root_filesystem() != "btrfs":

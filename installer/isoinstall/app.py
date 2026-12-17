@@ -59,6 +59,9 @@ class IsoInstallApp(App):
     CSS_PATH = "theme.tcss"
     TITLE = "Instalador"
     ENABLE_COMMAND_PALETTE = False   # el «^p palette» del pie solo confunde a quien instala
+    # Terminal estrecha (< 100 columnas): sin menú lateral y con menos margen (theme.tcss).
+    HORIZONTAL_BREAKPOINTS = [(0, "-narrow"), (100, "-wide")]
+    VERTICAL_BREAKPOINTS = [(0, "-short"), (30, "-tall")]
     BINDINGS = [Binding("ctrl+n", "next", "Siguiente"), Binding("ctrl+b", "back", "Atrás"),
                 Binding("ctrl+q", "quit", "Salir", priority=True)]
 
