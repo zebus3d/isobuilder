@@ -268,7 +268,7 @@ def test_yay_only_when_something_comes_from_aur():
 
 def test_default_software_and_starship():
     plan = build_plan(cfg(), hw(), PROFILES, CATALOG)
-    for pkg in ("discord", "telegram-desktop", "keepassxc", "fastfetch", "neovim", "nmap", "wget", "curl",
+    for pkg in ("discord", "telegram-desktop", "keepassxc", "fastfetch", "neovim", "nmap", "curl",
                 "qbittorrent", "brave-bin", "firewalld", "starship", "dolphin", "plasma-meta",
                 "krita", "gparted", "xorg-xhost", "vlc", "vlc-plugins-all"):
         assert pkg in plan.packages, pkg

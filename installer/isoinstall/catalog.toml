@@ -131,9 +131,9 @@ default = true
 
 [[category.item]]
 id = "nettools"
-name = "wget y curl"
+name = "curl"
 description = "Descargar archivos desde la terminal"
-packages = ["wget", "curl"]
+packages = ["curl"]
 default = true
 
 [[category.item]]
