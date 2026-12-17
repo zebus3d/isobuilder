@@ -37,7 +37,7 @@ pip install -e '.[gui,dev]'          # o en un venv
 isobuilder new ~/midistro --name "Mi Distro"
 isobuilder capture-plasma ~/midistro/distro.toml
 isobuilder build ~/midistro/distro.toml          # --skip-aur --fast para iterar rápido
-isobuilder test-vm ~/midistro/out/midistro-*.iso  # --bios / --no-gl
+isobuilder test-vm ~/midistro/out/midistro-*.iso  # --bios / --no-gl / --qemu
 isobuilder-gui                                    # lo mismo, con ventana
 isoinstall --demo                                 # el instalador con hardware simulado
 ```

@@ -933,8 +933,10 @@ class TestPage(Page):
         self.body.addLayout(row)
         self.status = label("", "Help")
         self.body.addWidget(self.status)
-        tips = HelpCard("Consejos", "• Si el ratón se queda atrapado dentro de la ventana, pulsa "
-                        "Ctrl+Alt+G para soltarlo.\n• Al arrancar sale un menú: elige la primera opción.\n"
+        tips = HelpCard("Consejos", "• Se abre en virt-manager («isobuilder-» y el nombre de tu distro): desde ahí "
+                        "puedes volver a arrancarla, cambiarla o borrarla.\n"
+                        "• Si el ratón se queda atrapado dentro de la ventana, pulsa Ctrl+Alt "
+                        "(Ctrl+Alt+G si se abrió con QEMU) para soltarlo.\n• Al arrancar sale un menú: elige la primera opción.\n"
                         "• El instalador se abre solo. Lo que instales ahí no toca tu ordenador.")
         self.body.addWidget(tips)
         usb = HelpCard("¿Funciona bien? Pásala a un USB", "Con un USB puedes instalarla en cualquier "
@@ -1016,6 +1018,8 @@ class TestPage(Page):
     def _reset_disk(self) -> None:
         if QMessageBox.question(self, "Vaciar el disco de prueba",
                                 "Se borra el disco virtual de prueba (no el tuyo). ¿Seguir?") == QMessageBox.Yes:
+            from ..core import vm
+            vm.remove_domain(vm.domain_name(self.project.id))   # suelta el disco si estaba en uso
             self._disk().unlink(missing_ok=True)
             self.status.setText("Disco de prueba vaciado: la próxima vez empezará de cero.")
 
@@ -1027,6 +1031,17 @@ class TestPage(Page):
         if not disk.exists():
             subprocess.run(["qemu-img", "create", "-f", "qcow2", str(disk), "40G"], check=False,
                            capture_output=True)
+        from ..core import vm
+        if vm.libvirt_available():
+            # En libvirt: sale en virt-manager para arrancarla, cambiarla o borrarla desde ahí.
+            self.status.setText("Abriendo la máquina virtual en virt-manager…")
+            QApplication.processEvents()
+            ok, msg = vm.start(self.project.id, Path(iso), disk, self.bios.isChecked(),
+                               not self.nogl.isChecked())
+            if ok:
+                self.status.setText(msg)
+                return
+            self.status.setText(f"libvirt no pudo ({msg}); se abre con QEMU.")
         cmd = vm_command(Path(iso), disk, self.bios.isChecked(), not self.nogl.isChecked())
         subprocess.Popen(cmd, start_new_session=True)
         self.status.setText("Abriendo la máquina virtual… (puede tardar unos segundos en aparecer)")

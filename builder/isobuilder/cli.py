@@ -97,6 +97,13 @@ def cmd_test_vm(args) -> int:
     disk = Path(args.disk).expanduser().resolve()
     if not disk.exists():
         subprocess.run(["qemu-img", "create", "-f", "qcow2", str(disk), args.size], check=True)
+    if not args.qemu:
+        from .core import vm
+        if vm.libvirt_available():
+            ok, msg = vm.start(args.name or iso.name.split("-")[0], iso, disk, args.bios, not args.no_gl)
+            print(msg)
+            if ok:
+                return 0
     cmd = vm_command(iso, disk, args.bios, not args.no_gl)
     print("$ " + " ".join(cmd))
     return subprocess.call(cmd)
@@ -132,6 +139,9 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--size", default="40G")
     p.add_argument("--bios", action="store_true", help="arranque BIOS en vez de UEFI")
     p.add_argument("--no-gl", action="store_true", help="gráfica sin aceleración (prueba el respaldo)")
+    p.add_argument("--qemu", action="store_true", help="qemu a secas, sin libvirt ni virt-manager")
+    p.add_argument("--name", help="la VM se llama isobuilder-<nombre> en virt-manager "
+                                  "(por defecto, el id de la distro, sacado del nombre de la ISO)")
     p.set_defaults(func=cmd_test_vm)
 
     sub.add_parser("check", help="comprobar herramientas").set_defaults(func=cmd_check)

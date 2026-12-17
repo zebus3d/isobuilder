@@ -115,6 +115,11 @@ def test_live_desktop_mode(project, releng, tmp_path):
     assert "user=root" in getty and "isoinstall.mode=desktop" in getty and "user=live" in getty
     assert "isoinstall-launch" in (air / "root/.zlogin").read_text()
     assert {"gparted", "xorg-xhost"} <= set(pkgs)
+    # Sin catálogo: Firefox en la barra en vez de Discover (que no está en el live).
+    assert "firefox" in pkgs
+    panel = (air / "usr/local/bin/isoinstall-panel").read_text()
+    assert "applications:firefox.desktop" in panel and "discover" not in panel.split("script=")[1]
+    assert '["/usr/local/bin/isoinstall-panel"]="0:0:755"' in (prof / "profiledef.sh").read_text()
     assert "NOPASSWD" in (air / "etc/sudoers.d/10-live").read_text()
     pdef = (prof / "profiledef.sh").read_text()
     assert '["/etc/sudoers.d/10-live"]="0:0:440"' in pdef
@@ -122,9 +127,20 @@ def test_live_desktop_mode(project, releng, tmp_path):
     window = (air / "usr/local/bin/isoinstall-window").read_text()
     assert "Instalar Mi Distro" in window and "@DISTRO" not in window
     assert "isoinstall-session" in (air / "home/live/.zlogin").read_text()
+    assert "org.kde.breezedark.desktop" in (air / "usr/local/bin/isoinstall-session").read_text()
     assert (air / "etc/locale.gen").read_text() == "es_ES.UTF-8 UTF-8\n"
     assert "remove from airootfs" in (air / "etc/pacman.d/hooks/40-isobuilder-locale-gen.hook").read_text()
     assert (air / "etc/xdg/kitty/kitty.conf").is_file()
+
+
+def test_live_browser_follows_catalog(tmp_path):
+    """El navegador del live es el que el catálogo marca de serie (Brave en el de ejemplo)."""
+    from isobuilder.core.profile import live_browser
+    from isoinstall.backend.catalog import BUILTIN_FILE
+    pkgs, desktop, mimes = live_browser(BUILTIN_FILE)
+    assert pkgs == ["brave-bin"] and desktop == "brave-browser.desktop"
+    assert mimes["text/html"] == "brave-browser.desktop"
+    assert live_browser(tmp_path / "no-existe.toml")[:2] == (["firefox"], "firefox.desktop")
 
 
 def test_without_live_desktop(project, releng, tmp_path):
@@ -307,3 +323,16 @@ def test_own_pkgbuilds_go_in_the_iso_checked(project, releng, tmp_path):
 def test_own_pkgbuild_missing_is_an_error(project, tmp_path):
     project.own_pkgbuilds = [str(tmp_path / "no-existe")]
     assert any("No hay PKGBUILD" in e for e in project.validate())
+
+
+def test_vm_in_libvirt_session():
+    """La VM de prueba va en qemu:///session (corre como el usuario, lee su /home) y sale en
+    virt-manager; UEFI sin Secure Boot (la ISO no está firmada) y la ISO primero al arrancar."""
+    from pathlib import Path
+    from isobuilder.core import vm
+    cmd = vm.virt_install_command("isobuilder-x", Path("/h/x.iso"), Path("/h/t.qcow2"), bios=False, gl=True)
+    assert cmd[:3] == ["virt-install", "--connect", "qemu:///session"] and "--import" in cmd
+    assert "path=/h/x.iso,device=cdrom,readonly=on,boot.order=1" in cmd
+    assert any("secure-boot,firmware.feature0.enabled=no" in c for c in cmd)
+    bios = vm.virt_install_command("isobuilder-x", Path("/h/x.iso"), Path("/h/t.qcow2"), bios=True, gl=False)
+    assert not any("uefi" in c for c in bios) and "vga" in bios
