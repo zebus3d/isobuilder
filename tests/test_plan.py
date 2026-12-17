@@ -270,7 +270,7 @@ def test_default_software_and_starship():
     plan = build_plan(cfg(), hw(), PROFILES, CATALOG)
     for pkg in ("discord", "telegram-desktop", "keepassxc", "fastfetch", "neovim", "nmap", "wget", "curl",
                 "qbittorrent", "brave-bin", "firewalld", "starship", "dolphin", "plasma-meta",
-                "krita", "gparted", "xorg-xhost"):
+                "krita", "gparted", "xorg-xhost", "vlc", "vlc-plugins-all"):
         assert pkg in plan.packages, pkg
     assert "libreoffice-fresh" not in plan.packages and "ufw" not in plan.packages
     assert "firewalld" in plan.services

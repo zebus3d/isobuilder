@@ -190,8 +190,9 @@ name = "Multimedia"
 [[category.item]]
 id = "vlc"
 name = "VLC"
-description = "Reproductor de vídeo y audio"
+description = "Reproductor de vídeo y audio, con todos sus plugins"
 packages = ["vlc", "vlc-plugins-all"]
+default = true
 
 [[category.item]]
 id = "obs"
