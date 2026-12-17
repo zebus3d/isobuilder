@@ -5,11 +5,12 @@ SURFACE = "#1f2335"
 SURFACE_ALT = "#292e42"
 BORDER = "#3b4261"
 TEXT = "#c0caf5"
-MUTED = "#8a93b8"          # 5.6:1 sobre SURFACE
+MUTED = "#8a93b8"          # 5.15:1 sobre SURFACE (medido)
 PRIMARY = "#7aa2f7"
 PRIMARY_TEXT = "#16161e"
 DANGER = "#f7768e"
 SUCCESS = "#9ece6a"
+WARN = "#e0af68"
 
 
 def build_qss() -> str:
@@ -62,6 +63,42 @@ QRadioButton::indicator {{ border-radius: 8px; }}
 QCheckBox::indicator:checked, QRadioButton::indicator:checked {{ background: {PRIMARY};
     border-color: {PRIMARY}; }}
 QCheckBox::indicator:hover, QRadioButton::indicator:hover {{ border-color: {PRIMARY}; }}
+
+
+QLabel#BigTitle {{ font-size: 28px; font-weight: 700; color: {TEXT}; }}
+QLabel#Lead {{ font-size: 15px; color: {TEXT}; }}
+QLabel#FieldLabel {{ font-size: 14px; font-weight: 600; }}
+QLabel#StepNumber {{ font-size: 22px; font-weight: 700; color: {PRIMARY}; }}
+QLabel#CardTitle, QLabel#CheckTitle {{ font-weight: 600; font-size: 14px; }}
+QLabel#CardText {{ color: {MUTED}; }}
+QLabel#CheckIcon {{ font-size: 16px; font-weight: 700; }}
+QLabel#CheckIcon[state="ok"] {{ color: {SUCCESS}; }}
+QLabel#CheckIcon[state="bad"] {{ color: {DANGER}; }}
+QLabel#CheckIcon[state="wait"] {{ color: {MUTED}; }}
+
+QFrame#HelpCard, QFrame#Card, QFrame#SuccessCard, QFrame#ErrorCard, QFrame#WarnCard, QFrame#CheckRow {{
+    background: {SURFACE}; border: 1px solid {BORDER}; border-radius: 8px; }}
+QFrame#HelpCard {{ border-left: 3px solid {PRIMARY}; }}
+QFrame#SuccessCard {{ border-left: 3px solid {SUCCESS}; }}
+QFrame#ErrorCard {{ border-left: 3px solid {DANGER}; }}
+QFrame#WarnCard {{ border-left: 3px solid {WARN}; }}
+QFrame#HelpCard QWidget, QFrame#Card QWidget, QFrame#SuccessCard QWidget, QFrame#ErrorCard QWidget,
+QFrame#WarnCard QWidget, QFrame#CheckRow QWidget {{ background: transparent; }}
+QFrame#HelpCard QPushButton, QFrame#Card QPushButton, QFrame#SuccessCard QPushButton,
+QFrame#ErrorCard QPushButton, QFrame#WarnCard QPushButton, QFrame#CheckRow QPushButton {{
+    background: {SURFACE_ALT}; }}
+QFrame#SuccessCard QPushButton#Primary, QFrame#Card QPushButton#Primary,
+QFrame#WarnCard QPushButton#Primary, QFrame#CheckRow QPushButton#Primary {{ background: {PRIMARY}; }}
+
+QToolButton#Disclosure {{ background: transparent; border: none; color: {PRIMARY}; font-weight: 600;
+                          padding: 4px 0; }}
+QToolButton#Disclosure:hover {{ color: #a9c1ff; }}
+
+QWidget#Footer {{ background: {SURFACE}; border-top: 1px solid {BORDER}; }}
+QLabel#FooterStep {{ color: {MUTED}; }}
+QPushButton[big="true"] {{ font-size: 15px; padding: 10px 26px; }}
+QListWidget#Steps {{ background: transparent; border: none; }}
+QListWidget#Steps::item {{ padding: 4px; }}
 
 QProgressBar {{ background: {SURFACE}; border: 1px solid {BORDER}; border-radius: 6px;
                 text-align: center; height: 18px; }}

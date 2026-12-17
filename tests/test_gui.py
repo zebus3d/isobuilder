@@ -1,6 +1,7 @@
-"""GUI del builder en offscreen. Los ajustes van a una carpeta temporal (no tocar los del usuario)."""
+"""GUI del builder en offscreen. Ajustes y HOME van a una carpeta temporal (no tocar los del usuario)."""
 
 import os
+from pathlib import Path
 
 import pytest
 
@@ -8,9 +9,10 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 PySide6 = pytest.importorskip("PySide6")
 
 from PySide6.QtCore import QSettings, Qt  # noqa: E402
-from PySide6.QtWidgets import QApplication  # noqa: E402
+from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QLineEdit,  # noqa: E402
+                               QPushButton, QToolButton)
 
-from isobuilder.cli import main as cli_main  # noqa: E402
+from isobuilder.core import readiness  # noqa: E402
 from isobuilder.core.project import load_project  # noqa: E402
 from isobuilder.gui import qss  # noqa: E402
 from isobuilder.gui.main import MainWindow  # noqa: E402
@@ -28,46 +30,95 @@ def window(app, tmp_path, monkeypatch):
     QSettings.setDefaultFormat(QSettings.IniFormat)
     QSettings.setPath(QSettings.IniFormat, QSettings.UserScope, str(tmp_path / "settings"))
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
-    w = MainWindow()
+    # sin red ni herramientas reales: las comprobaciones son deterministas
+    monkeypatch.setattr(readiness, "build_checks", lambda p, online=None: [
+        readiness.Check("tools", False, "Faltan herramientas", "x", "install:archiso")])
+    w = MainWindow(autoload=False)
+    w.resize(1180, 840)
+    w.show()
     yield w
     w.project = None   # que closeEvent no guarde nada
     w.close()
 
 
-def test_open_edit_save(window, tmp_path):
-    assert cli_main(["new", str(tmp_path / "proj"), "--name", "Prueba"]) == 0
-    window.open_project(tmp_path / "proj/distro.toml")
-    assert window.nav.isEnabled()
-    page = window.pages[0]
-    page.name.setText("Prueba Dos")
+def create(window, tmp_path, name="Prueba Ñandú"):
+    window.welcome.name.setText(name)
+    window.welcome.folder = tmp_path / "proyectos"
+    window.welcome._create()
+    QApplication.processEvents()
+    return tmp_path / "proyectos" / "prueba-nandu" / "distro.toml"
+
+
+def test_welcome_creates_project_and_guides(window, tmp_path):
+    assert window.root.currentWidget() is window.welcome
+    assert not window.welcome.create_btn.isEnabled()          # sin nombre no se puede
+    toml = create(window, tmp_path)
+    assert toml.is_file() and window.project.id == "prueba-nandu"
+    assert window.root.currentIndex() == 1
+    assert window.step_label.text() == "Paso 1 de 5"
+    assert window.next_btn.text() == "Siguiente: Programas →"
     for row in range(len(window.pages)):
         window.nav.setCurrentRow(row)
         QApplication.processEvents()
         window.grab().save(str(tmp_path / f"page{row}.png"))
-    # Software: desmarcar Brave como recomendado
-    sw = window.pages[2]
+    assert window.nav.item(0).text().startswith("✓")
+    # la ISO no se puede crear mientras falte algo, y lo dice
+    build = window.pages[3]
+    QApplication.processEvents()
+    for _ in range(50):
+        QApplication.processEvents()
+        if build.recheck_btn.isEnabled():
+            break
+    assert not build.build_btn.isEnabled() and "✗" in build.why.text()
+
+
+def test_edit_and_autosave(window, tmp_path):
+    toml = create(window, tmp_path)
+    window.pages[0].name.setText("Prueba Dos")
+    sw = window.pages[1]
+    window.nav.setCurrentRow(1)
     for i in range(sw.tree.topLevelItemCount()):
         top = sw.tree.topLevelItem(i)
         for j in range(top.childCount()):
             if top.child(j).data(0, Qt.UserRole)[1] == "brave":
                 top.child(j).setCheckState(0, Qt.Unchecked)
-    window.pages[1].aur.input.setText("yay-bin")
-    window.pages[1].aur._add()
-    assert window.save()
-    p = load_project(tmp_path / "proj/distro.toml")
-    assert p.name == "Prueba Dos" and "yay-bin" in p.aur_packages
+    adv = window.pages[5]
+    adv.aur.input.setText("yay-bin")
+    adv.aur._add()
+    window.nav.setCurrentRow(2)                    # cambiar de paso guarda solo
+    p = load_project(toml)
+    assert p.name == "Prueba Dos"
     from isoinstall.backend.catalog import load_catalog
     assert "brave" not in load_catalog(p.catalog_path()).defaults()
+    assert window.save() and "yay-bin" in load_project(toml).aur_packages
 
 
 def test_every_control_has_tooltip(window, tmp_path):
-    from PySide6.QtWidgets import QCheckBox, QComboBox, QLineEdit, QPushButton
-    assert cli_main(["new", str(tmp_path / "p2")]) == 0
-    window.open_project(tmp_path / "p2/distro.toml")
+    create(window, tmp_path)
     missing = []
-    for page in window.pages:
-        for cls in (QPushButton, QComboBox, QCheckBox, QLineEdit):
-            for w in page.findChildren(cls):
-                if not w.toolTip() and not isinstance(w.parent(), QComboBox):
-                    missing.append(f"{page.TITLE}: {cls.__name__} {w.text() if hasattr(w, 'text') else ''}")
+    for owner in [window.welcome, *window.pages]:
+        for cls in (QPushButton, QComboBox, QCheckBox, QLineEdit, QToolButton):
+            for w in owner.findChildren(cls):
+                if isinstance(w.parent(), QComboBox) or type(w).__name__ == "QLineEdit" and \
+                        isinstance(w.parent(), QComboBox):
+                    continue
+                if not w.toolTip() and w.isVisibleTo(owner) is not None and w.objectName() != "qt_scrollarea":
+                    if hasattr(w, "text") and not w.text() and cls is QPushButton:
+                        continue           # botón de arreglo aún sin usar (se rellena al comprobar)
+                    missing.append(f"{type(owner).__name__}: {cls.__name__} {getattr(w, 'text', lambda: '')()}")
     assert not missing, missing
+
+
+def test_hostinfo_and_make_id(tmp_path):
+    from isobuilder.core import hostinfo
+    from isobuilder.core.project import make_id
+    etc = tmp_path / "etc"
+    (etc).mkdir()
+    (etc / "locale.conf").write_text("LANG=es_PY.UTF-8\n")
+    (etc / "vconsole.conf").write_text("KEYMAP=es\nXKBLAYOUT=es,us\n")
+    os.symlink("/usr/share/zoneinfo/Europe/Madrid", etc / "localtime")
+    h = hostinfo.detect(etc)
+    assert (h.locale, h.keymap, h.xkb_layout, h.timezone) == ("es_PY.UTF-8", "es", "es", "Europe/Madrid")
+    if Path("/usr/share/zoneinfo/zone.tab").exists():
+        assert h.mirror_country == "Spain"
+    assert make_id("Mi Distro Ñandú") == "mi-distro-nandu" and make_id("123") == "d123"

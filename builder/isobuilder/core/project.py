@@ -20,6 +20,16 @@ class ProjectError(ValueError):
     pass
 
 
+def make_id(name: str) -> str:
+    """«Mi Distro Ñandú» → «mi-distro-nandu»: identificador válido a partir del nombre visible."""
+    import unicodedata
+    plain = unicodedata.normalize("NFKD", name).encode("ascii", "ignore").decode().lower()
+    out = re.sub(r"[^a-z0-9]+", "-", plain).strip("-")[:31].strip("-")
+    if not out or not out[0].isalpha():
+        out = ("d" + out)[:31]
+    return out if ID_RE.match(out) else "midistro"
+
+
 @dataclass
 class Project:
     path: Path                              # el .toml
@@ -154,7 +164,7 @@ xkb_layout = "es"
 timezone = "Europe/Madrid"
 mirror_country = "Spain"
 desktop = "{id}-plasma"     # tu Plasma capturado; o plasma, gnome, xfce, hyprland, i3, none
-shell = "zsh"
+shell = "bash"
 kernel = "linux"
 
 [installer.theme]           # colores del instalador (opcional)

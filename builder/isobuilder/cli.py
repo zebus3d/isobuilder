@@ -10,14 +10,13 @@
 from __future__ import annotations
 
 import argparse
-import shutil
 import subprocess
 import sys
 from pathlib import Path
 
 from .core.build import BuildOptions, build, check_environment
 from .core.plasma import capture_plasma
-from .core.project import TEMPLATE, ProjectError, load_project
+from .core.project import ProjectError, load_project, make_id
 from .core.runner import BuildError, Event
 
 BOLD, DIM, RED, GREEN, RESET = "\033[1m", "\033[2m", "\033[31m", "\033[32m", "\033[0m"
@@ -35,20 +34,15 @@ def _print_event(ev: Event) -> None:
 
 
 def cmd_new(args) -> int:
+    from .core import hostinfo
+    from .core.newproject import create_project
     dest = Path(args.dir).expanduser().resolve()
-    if dest.exists() and any(dest.iterdir()):
-        print(f"{RED}{dest} no está vacío.{RESET}")
+    try:
+        toml = create_project(dest, args.name or dest.name,
+                              hostinfo.detect(), make_id(dest.name))
+    except ProjectError as exc:
+        print(f"{RED}{exc}{RESET}")
         return 1
-    dest.mkdir(parents=True, exist_ok=True)
-    distro_id = "".join(c for c in dest.name.lower() if c.isalnum() or c == "-") or "midistro"
-    if not distro_id[0].isalpha():
-        distro_id = "d" + distro_id
-    name = args.name or dest.name
-    toml = dest / "distro.toml"
-    toml.write_text(TEMPLATE.format(file=toml.name, name=name, id=distro_id))
-    from isoinstall.backend.catalog import BUILTIN_FILE
-    shutil.copy2(BUILTIN_FILE, dest / "catalog.toml")
-    (dest / ".gitignore").write_text("work/\nout/\n")
     print(f"Proyecto creado en {dest}\n  1. Edita distro.toml y catalog.toml"
           f"\n  2. isobuilder capture-plasma {toml}\n  3. isobuilder build {toml}")
     return 0

@@ -157,3 +157,115 @@ class FormDialog(QDialog):
 
 def align_top(layout) -> None:
     layout.setAlignment(Qt.AlignTop)
+
+
+# --- piezas del asistente guiado ---------------------------------------------------------------
+
+from PySide6.QtWidgets import QFrame, QSizePolicy, QToolButton  # noqa: E402
+
+
+class HelpCard(QFrame):
+    """Recuadro «¿Qué hago aquí?»: la explicación en llano de cada paso, siempre a la vista."""
+
+    def __init__(self, title: str, text: str, kind: str = "HelpCard") -> None:
+        super().__init__()
+        self.setObjectName(kind)
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(16, 12, 16, 12)
+        lay.setSpacing(4)
+        self.title = label(title, "CardTitle")
+        self.text = label(text, "CardText")
+        self.text.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        lay.addWidget(self.title)
+        lay.addWidget(self.text)
+        self.buttons = QHBoxLayout()
+        self.buttons.setContentsMargins(0, 6, 0, 0)
+        lay.addLayout(self.buttons)
+
+    def set(self, title: str, text: str, kind: str | None = None) -> None:
+        self.title.setText(title)
+        self.text.setText(text)
+        self.text.setVisible(bool(text))
+        if kind:
+            self.setObjectName(kind)
+            self.style().unpolish(self)
+            self.style().polish(self)
+
+
+class Collapsible(QWidget):
+    """Sección plegable: lo que solo hace falta a veces, fuera de la vista hasta que se pide."""
+
+    def __init__(self, title: str, tooltip: str, expanded: bool = False) -> None:
+        super().__init__()
+        self.setObjectName("Transparent")
+        self.toggle = QToolButton()
+        self.toggle.setObjectName("Disclosure")
+        self.toggle.setText(title)
+        self.toggle.setToolTip(tooltip)
+        self.toggle.setCheckable(True)
+        self.toggle.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
+        self.toggle.toggled.connect(self.set_expanded)
+        self.content = QWidget()
+        self.content.setObjectName("Transparent")
+        self.body = QVBoxLayout(self.content)
+        self.body.setContentsMargins(18, 4, 0, 4)
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(2)
+        lay.addWidget(self.toggle, 0, Qt.AlignLeft)
+        lay.addWidget(self.content)
+        self.toggle.setChecked(expanded)
+        self.set_expanded(expanded)
+
+    def set_expanded(self, on: bool) -> None:
+        self.toggle.setArrowType(Qt.DownArrow if on else Qt.RightArrow)
+        self.content.setVisible(on)
+        if self.toggle.isChecked() != on:
+            self.toggle.setChecked(on)
+
+
+class CheckRow(QFrame):
+    """Una comprobación: ✓/✗, qué es, qué significa y, si se puede, un botón para arreglarlo."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.setObjectName("CheckRow")
+        self.icon = label("", "CheckIcon", wrap=False)
+        self.icon.setFixedWidth(22)
+        self.icon.setAlignment(Qt.AlignTop | Qt.AlignHCenter)
+        self.title = label("", "CheckTitle")
+        self.detail = label("", "CardText")
+        self.fix = QPushButton()
+        self.fix.setVisible(False)
+        text = QVBoxLayout()
+        text.setSpacing(2)
+        text.addWidget(self.title)
+        text.addWidget(self.detail)
+        lay = QHBoxLayout(self)
+        lay.setContentsMargins(12, 8, 12, 8)
+        lay.addWidget(self.icon)
+        lay.addLayout(text, 1)
+        lay.addWidget(self.fix, 0, Qt.AlignVCenter)
+
+    def show_check(self, ok: bool | None, title: str, detail: str) -> None:
+        self.icon.setText("…" if ok is None else "✓" if ok else "✗")
+        self.icon.setProperty("state", "wait" if ok is None else "ok" if ok else "bad")
+        self.icon.style().unpolish(self.icon)
+        self.icon.style().polish(self.icon)
+        self.title.setText(title)
+        self.detail.setText(detail)
+
+
+def big_button(text: str, tooltip: str, slot=None) -> QPushButton:
+    b = button(text, tooltip, "Primary", slot)
+    b.setProperty("big", "true")
+    b.setMinimumHeight(44)
+    return b
+
+
+def elide_label() -> QLabel:
+    """Etiqueta de una línea que nunca ensancha la ventana (el texto largo se recorta)."""
+    lab = QLabel("")
+    lab.setObjectName("Help")
+    lab.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+    return lab

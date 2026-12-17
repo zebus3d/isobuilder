@@ -24,6 +24,10 @@ ROOT_HELPER = Path(__file__).resolve().parent.parent / "root_helper.py"
 REQUIRED_TOOLS = {"mkarchiso": "archiso", "makepkg": "pacman", "repo-add": "pacman", "git": "git"}
 
 
+STEPS = ["Comprobar", "Paquetes de AUR", "Paquetes propios", "Repo local",
+         "Perfil de archiso", "Construir la ISO", "Suma de comprobación"]
+
+
 @dataclass
 class BuildOptions:
     dry_run: bool = False
@@ -61,8 +65,7 @@ def build(project: Project, on_event: Callable | None = None, opts: BuildOptions
     if log.exists():
         log.unlink()
     r = runner or Runner(on_event, dry_run=opts.dry_run, log_path=log)
-    steps = ["Comprobar", "Paquetes de AUR", "Paquetes propios", "Repo local",
-             "Perfil de archiso", "Construir la ISO", "Suma de comprobación"]
+    steps = STEPS
     total = len(steps)
 
     def step(i: int) -> None:
