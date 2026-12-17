@@ -1,0 +1,161 @@
+import json
+
+import pytest
+
+from isobuilder.cli import main as cli_main, vm_command
+from isobuilder.core import localrepo
+from isobuilder.core.build import aur_wanted
+from isobuilder.core.localrepo import AurPackage, resolve_aur
+from isobuilder.core.plasma import capture_plasma
+from isobuilder.core.profile import generate_profile
+from isobuilder.core.project import ProjectError, load_project
+from isobuilder.core.runner import BuildError
+
+PROFILEDEF = '''#!/usr/bin/env bash
+iso_name="archlinux"
+iso_label="ARCH_$(date +%Y%m)"
+iso_publisher="Arch Linux <https://archlinux.org>"
+iso_application="Arch Linux Live/Rescue DVD"
+iso_version="$(date +%Y.%m.%d)"
+install_dir="arch"
+file_permissions=(
+  ["/etc/shadow"]="0:0:400"
+)
+'''
+
+
+@pytest.fixture
+def releng(tmp_path):
+    r = tmp_path / "releng"
+    (r / "airootfs/root").mkdir(parents=True)
+    (r / "airootfs/root/.zlogin").write_text("~/.automated_script.sh\n")
+    (r / "efiboot/loader/entries").mkdir(parents=True)
+    (r / "efiboot/loader/entries/01-archiso-linux.conf").write_text(
+        "title    Arch Linux install medium (%ARCH%, UEFI)\n")
+    (r / "grub").mkdir()
+    (r / "grub/grub.cfg").write_text('menuentry "Arch Linux install medium (x)" {}\n')
+    (r / "syslinux").mkdir()
+    (r / "syslinux/archiso_head.cfg").write_text("MENU TITLE Arch Linux\n")
+    (r / "profiledef.sh").write_text(PROFILEDEF)
+    (r / "packages.x86_64").write_text("base\nlinux\nzsh\n")
+    (r / "pacman.conf").write_text("[options]\n\n[core]\nInclude = /etc/pacman.d/mirrorlist\n")
+    return r
+
+
+@pytest.fixture
+def project(tmp_path):
+    assert cli_main(["new", str(tmp_path / "proj"), "--name", "Mi Distro"]) == 0
+    return load_project(tmp_path / "proj/distro.toml")
+
+
+def test_new_project_loads(project):
+    assert project.id == "proj" and project.name == "Mi Distro"
+    assert project.installer_defaults["desktop"] == "proj-plasma"
+    assert project.catalog_path().is_file()
+
+
+def test_invalid_project(tmp_path):
+    f = tmp_path / "x.toml"
+    f.write_text('[distro]\nid = "Mal Id"\n')
+    with pytest.raises(ProjectError):
+        load_project(f)
+
+
+def test_aur_wanted_includes_brave_and_nvidia(project):
+    names = aur_wanted(project)
+    assert "brave-bin" in names and "paru-bin" in names
+    assert "nvidia-580xx-dkms" in names and "nvidia-470xx-utils" in names
+
+
+def test_generate_profile(project, releng, tmp_path):
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    (repo / "proj.db.tar.zst").write_text("db")
+    prof = generate_profile(project, repo, releng=releng, catalog_src=project.catalog_path(),
+                            plasma_profile=True)
+    pdef = (prof / "profiledef.sh").read_text()
+    assert 'iso_name="proj"' in pdef and 'iso_application="Mi Distro live / instalador"' in pdef
+    assert '["/usr/local/bin/isoinstall-launch"]="0:0:755"' in pdef
+    pkgs = (prof / "packages.x86_64").read_text().split()
+    assert pkgs[:3] == ["base", "linux", "zsh"] and "isoinstall" in pkgs and "kitty" in pkgs
+    assert f"Server = file://{repo}" in (prof / "pacman.conf").read_text()
+    air = prof / "airootfs"
+    assert "Server = file:///opt/proj/repo" in (air / "etc/pacman.conf").read_text()
+    assert (air / "opt/proj/repo/proj.db.tar.zst").is_file()
+    data = json.loads((air / "etc/isoinstall/project.json").read_text())
+    assert data["distro_name"] == "Mi Distro" and data["defaults"]["desktop"] == "proj-plasma"
+    assert 'packages = ["proj-plasma-config"]' in (air / "etc/isoinstall/profiles/proj-plasma.toml").read_text()
+    launch = (air / "usr/local/bin/isoinstall-launch").read_text()
+    assert 'XKB_DEFAULT_LAYOUT="es"' in launch and "@" not in launch.replace("$@", "")
+    zlogin = (air / "root/.zlogin").read_text()
+    assert zlogin.startswith("~/.automated_script.sh") and "isoinstall-launch" in zlogin
+    assert "Mi Distro live / instalador" in (prof / "efiboot/loader/entries/01-archiso-linux.conf").read_text()
+    assert "MENU TITLE Mi Distro" in (prof / "syslinux/archiso_head.cfg").read_text()
+    assert (releng / "profiledef.sh").read_text() == PROFILEDEF  # el original, intacto
+
+
+def test_profile_without_plasma_falls_back(project, releng, tmp_path):
+    prof = generate_profile(project, tmp_path / "norepo", releng=releng, plasma_profile=False)
+    data = json.loads((prof / "airootfs/etc/isoinstall/project.json").read_text())
+    assert data["defaults"]["desktop"] == "plasma"
+
+
+def fake_info(db):
+    def info(names):
+        return {n: db[n] for n in names if n in db}
+    return info
+
+
+def test_resolve_aur_orders_dependencies():
+    db = {"a": AurPackage("a", "a-base", "1", depends=["b", "glibc"], makedepends=["cmake"]),
+          "b": AurPackage("b", "b-base", "1", depends=["glibc"])}
+    plan = resolve_aur(["a"], info=fake_info(db), official=lambda n: n in {"glibc", "cmake"})
+    assert plan.bases == ["b-base", "a-base"] and plan.official_deps == ["cmake"]
+
+
+def test_resolve_aur_missing():
+    with pytest.raises(BuildError, match="No están en AUR"):
+        resolve_aur(["nada"], info=fake_info({}), official=lambda n: False)
+
+
+def test_dep_name():
+    assert localrepo.dep_name("libfoo>=1.2") == "libfoo" and localrepo.dep_name("sh") == "sh"
+
+
+def test_capture_plasma(tmp_path):
+    home = tmp_path / "home/ana"
+    (home / ".config/kdedefaults").mkdir(parents=True)
+    (home / "Imágenes").mkdir()
+    (home / "Imágenes/fondo.png").write_bytes(b"PNG")
+    (home / ".config/plasma-org.kde.plasma.desktop-appletsrc").write_text(
+        f"[Wallpaper]\nImage=file://{home}/Imágenes/fondo.png\nOther={home}/no-existe\n")
+    (home / ".config/kwalletrc").write_text("secreto")
+    (home / ".config/kdeglobals").write_text("[General]\nColorScheme=BreezeDark\n")
+    (home / ".config/kdedefaults/package").write_text("org.kde.breezedark.desktop")
+    (home / ".local/share/color-schemes").mkdir(parents=True)
+    (home / ".local/share/color-schemes/Mio.colors").write_text("[General]\n")
+    dest = tmp_path / "proj/plasma"
+    report = capture_plasma(home, dest, "proj")
+    applets = (dest / "skel/.config/plasma-org.kde.plasma.desktop-appletsrc").read_text()
+    assert "Image=file:///usr/share/proj/home/Imágenes/fondo.png" in applets
+    assert (dest / "assets/home/Imágenes/fondo.png").read_bytes() == b"PNG"
+    assert "~/no-existe" in report.unresolved
+    assert not (dest / "skel/.config/kwalletrc").exists()
+    assert (dest / "skel/.local/share/color-schemes/Mio.colors").is_file()
+    assert (dest / "skel/.config/kdedefaults/package").is_file()
+
+
+def test_vm_command_uefi_and_bios(tmp_path):
+    uefi = vm_command(tmp_path / "a.iso", tmp_path / "d.qcow2", bios=False, gl=True)
+    assert any("OVMF_CODE" in a for a in uefi) and "virtio-vga-gl" in uefi
+    bios = vm_command(tmp_path / "a.iso", tmp_path / "d.qcow2", bios=True, gl=False)
+    assert not any("OVMF" in a for a in bios) and "std" in bios
+
+
+def test_isoinstall_pkgbuild(tmp_path):
+    import isoinstall
+    from pathlib import Path
+    pkg = localrepo.prepare_isoinstall_pkg(tmp_path, Path(isoinstall.__file__).parent, "0.1.0", "X")
+    text = (pkg / "PKGBUILD").read_text()
+    assert "pkgver=0.1.0" in text and "python-textual" in text
+    assert (pkg / "isoinstall/app.py").is_file() and not list(pkg.rglob("__pycache__"))

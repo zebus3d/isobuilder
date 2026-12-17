@@ -1,0 +1,177 @@
+"""El proyecto de una distro: un fichero TOML con todo lo que define la ISO.
+
+Las rutas relativas del proyecto (catálogo, scripts, config de Plasma capturada) se resuelven
+respecto a la carpeta del fichero TOML.
+"""
+
+from __future__ import annotations
+
+import re
+import time
+import tomllib
+from dataclasses import dataclass, field
+from pathlib import Path
+
+ID_RE = re.compile(r"^[a-z][a-z0-9-]{1,30}$")
+PKG_RE = re.compile(r"^[a-z0-9@._+-]+$")
+
+
+class ProjectError(ValueError):
+    pass
+
+
+@dataclass
+class Project:
+    path: Path                              # el .toml
+    name: str = "Mi Distro"
+    id: str = "midistro"
+    version: str = ""                       # vacío = fecha de hoy (AAAA.MM.DD)
+    publisher: str = ""
+    label: str = ""                         # etiqueta del volumen ISO (máx. 32)
+
+    live_packages: list[str] = field(default_factory=list)
+    live_keymap: str = "es"
+    live_xkb_layout: str = "es"
+
+    installer_defaults: dict = field(default_factory=dict)
+    installer_theme: dict = field(default_factory=dict)
+
+    aur_packages: list[str] = field(default_factory=list)
+    nvidia_legacy: bool = True              # compilar las ramas 580xx/470xx para GPUs antiguas
+
+    plasma_capture: bool = True
+    plasma_profile_name: str = ""
+
+    catalog_file: str = ""                  # relativo al proyecto; vacío = el de ejemplo
+    post_install_scripts: list[str] = field(default_factory=list)
+    services_live: list[str] = field(default_factory=list)
+
+    # --- rutas derivadas -----------------------------------------------------------------------
+
+    @property
+    def root(self) -> Path:
+        return self.path.parent
+
+    @property
+    def work_dir(self) -> Path:
+        return self.root / "work"
+
+    @property
+    def out_dir(self) -> Path:
+        return self.root / "out"
+
+    @property
+    def plasma_dir(self) -> Path:
+        return self.root / "plasma"
+
+    @property
+    def iso_version(self) -> str:
+        return self.version or time.strftime("%Y.%m.%d")
+
+    @property
+    def iso_label(self) -> str:
+        return (self.label or f"{self.id.upper().replace('-', '_')}_{time.strftime('%Y%m')}")[:32]
+
+    def catalog_path(self) -> Path | None:
+        return (self.root / self.catalog_file) if self.catalog_file else None
+
+    def script_paths(self) -> list[Path]:
+        return [self.root / s for s in self.post_install_scripts]
+
+    def validate(self) -> list[str]:
+        errors = []
+        if not ID_RE.match(self.id):
+            errors.append("distro.id: minúsculas, números y guiones; empieza por letra (2-31).")
+        if not self.name.strip():
+            errors.append("distro.name está vacío.")
+        bad = [p for p in self.live_packages + self.aur_packages if not PKG_RE.match(p)]
+        if bad:
+            errors.append(f"Nombres de paquete no válidos: {', '.join(bad)}")
+        cat = self.catalog_path()
+        if cat and not cat.is_file():
+            errors.append(f"No existe el catálogo {cat}")
+        for s in self.script_paths():
+            if not s.is_file():
+                errors.append(f"No existe el script {s}")
+        return errors
+
+
+def load_project(path: str | Path) -> Project:
+    path = Path(path).expanduser().resolve()
+    try:
+        with path.open("rb") as fh:
+            data = tomllib.load(fh)
+    except OSError as exc:
+        raise ProjectError(f"No se puede leer {path}: {exc}") from exc
+    except tomllib.TOMLDecodeError as exc:
+        raise ProjectError(f"{path.name}: TOML no válido: {exc}") from exc
+
+    d, live, inst = data.get("distro", {}), data.get("live", {}), data.get("installer", {})
+    aur, plasma = data.get("aur", {}), data.get("plasma", {})
+    p = Project(
+        path=path,
+        name=d.get("name", "Mi Distro"),
+        id=d.get("id", "midistro"),
+        version=str(d.get("version", "")),
+        publisher=d.get("publisher", ""),
+        label=d.get("label", ""),
+        live_packages=list(live.get("packages", [])),
+        live_keymap=live.get("keymap", "es"),
+        live_xkb_layout=live.get("xkb_layout", "es"),
+        services_live=list(live.get("services", [])),
+        installer_defaults=dict(inst.get("defaults", {})),
+        installer_theme=dict(inst.get("theme", {})),
+        aur_packages=list(aur.get("packages", [])),
+        nvidia_legacy=bool(aur.get("nvidia_legacy", True)),
+        plasma_capture=bool(plasma.get("capture", True)),
+        plasma_profile_name=plasma.get("profile_name", ""),
+        catalog_file=data.get("catalog", {}).get("file", ""),
+        post_install_scripts=list(data.get("post_install", {}).get("scripts", [])),
+    )
+    errors = p.validate()
+    if errors:
+        raise ProjectError("\n".join(errors))
+    return p
+
+
+TEMPLATE = '''# Proyecto de isobuilder. Genera la ISO con:  isobuilder build {file}
+
+[distro]
+name = "{name}"
+id = "{id}"                 # minúsculas: nombre de la ISO, del repo local y de los paquetes propios
+version = ""                # vacío = fecha del día
+publisher = ""
+
+[live]
+keymap = "es"               # teclado del entorno live (consola)
+xkb_layout = "es"           # teclado del instalador (kitty/cage)
+packages = []               # paquetes extra solo para la ISO live
+
+[installer.defaults]        # valores iniciales del instalador (el usuario puede cambiarlos)
+locale = "es_ES.UTF-8"
+keymap = "es"
+xkb_layout = "es"
+timezone = "Europe/Madrid"
+mirror_country = "Spain"
+desktop = "{id}-plasma"     # tu Plasma capturado; o plasma, gnome, xfce, hyprland, i3, none
+shell = "zsh"
+kernel = "linux"
+
+[installer.theme]           # colores del instalador (opcional)
+primary = "#7aa2f7"
+accent = "#7dcfff"
+
+[aur]
+packages = ["paru-bin"]     # se compilan y van en el repo local de la ISO
+nvidia_legacy = true        # incluir drivers NVIDIA 580xx y 470xx para gráficas antiguas
+
+[plasma]
+capture = true              # usar lo capturado con: isobuilder capture-plasma {file}
+profile_name = "{name} Plasma"
+
+[catalog]
+file = "catalog.toml"       # el software que el usuario elige al instalar
+
+[post_install]
+scripts = []                # scripts bash que se ejecutan dentro del sistema instalado
+'''

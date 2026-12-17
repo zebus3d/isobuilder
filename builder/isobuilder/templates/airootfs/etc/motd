@@ -1,0 +1,6 @@
+Bienvenido al entorno live de @DISTRO_NAME@.
+
+  isoinstall-launch   abrir el instalador
+  isoinstall --help   opciones (instalación desatendida, modo prueba…)
+  iwctl               conectar a una red Wi-Fi
+

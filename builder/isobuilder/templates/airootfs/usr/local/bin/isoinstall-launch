@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# Abre el instalador de @DISTRO_NAME@ en la mejor terminal disponible:
+#   1. kitty dentro de cage (Wayland, aceleración por GPU, color real)
+#   2. foot dentro de cage con render por CPU (gráficas sin OpenGL usable)
+#   3. la consola de texto (16 colores; Textual se adapta)
+# El instalador crea /tmp/isoinstall.ui-started al arrancar: si existe, esa opción funcionó.
+
+marker=/tmp/isoinstall.ui-started
+export XKB_DEFAULT_LAYOUT="@XKB_LAYOUT@"
+export COLORTERM=truecolor
+log=/tmp/isoinstall-launch.log
+
+attempt() {
+    rm -f "$marker"
+    echo "== $*" >>"$log"
+    "$@" >>"$log" 2>&1
+    [[ -e $marker ]]
+}
+
+if compgen -G "/dev/dri/card*" >/dev/null; then
+    attempt cage -s -- kitty --start-as=fullscreen isoinstall && exit 0
+    WLR_RENDERER=pixman attempt cage -s -- foot isoinstall && exit 0
+    echo "No se pudo abrir el modo gráfico (detalles en $log). Se usa la consola de texto."
+    sleep 2
+fi
+setfont ter-v22n 2>/dev/null
+exec isoinstall
