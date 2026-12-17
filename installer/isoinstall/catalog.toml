@@ -91,6 +91,13 @@ description = "Calculadora"
 packages = ["kcalc"]
 
 [[category.item]]
+id = "gparted"
+name = "GParted"
+description = "Crear, borrar y redimensionar particiones del disco"
+packages = ["gparted", "xorg-xhost"]
+default = true
+
+[[category.item]]
 id = "partitionmanager"
 name = "Gestor de particiones"
 description = "Ver y cambiar las particiones del disco"
@@ -218,7 +225,8 @@ packages = ["gimp"]
 id = "krita"
 name = "Krita"
 description = "Pintura digital"
-packages = ["krita"]
+packages = ["krita", "kimageformats"]
+default = true
 
 [[category.item]]
 id = "inkscape"

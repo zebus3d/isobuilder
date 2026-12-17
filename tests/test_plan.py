@@ -269,7 +269,8 @@ def test_yay_only_when_something_comes_from_aur():
 def test_default_software_and_starship():
     plan = build_plan(cfg(), hw(), PROFILES, CATALOG)
     for pkg in ("discord", "telegram-desktop", "keepassxc", "fastfetch", "neovim", "nmap", "wget", "curl",
-                "qbittorrent", "brave-bin", "firewalld", "starship", "dolphin", "plasma-meta"):
+                "qbittorrent", "brave-bin", "firewalld", "starship", "dolphin", "plasma-meta",
+                "krita", "gparted", "xorg-xhost"):
         assert pkg in plan.packages, pkg
     assert "libreoffice-fresh" not in plan.packages and "ufw" not in plan.packages
     assert "firewalld" in plan.services
