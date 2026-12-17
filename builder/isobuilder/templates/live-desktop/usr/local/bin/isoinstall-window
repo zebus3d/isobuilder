@@ -6,14 +6,15 @@
 # Ya abierto: no se abre otro (el particionado y pacman no admiten dos a la vez).
 pgrep -x isoinstall >/dev/null && exit 0
 
-# Tamaño: el que necesita el instalador para que ningún paso tenga scroll (medido: 132×53;
-# solo «Software» y el particionado manual, que son listas largas, lo tienen siempre), o el
-# mayor que quepa en la pantalla principal (a 11 pt, o a 10 pt si así cabe entero). Celda de
-# JetBrains Mono: unos 9×20 px lógicos a 11 pt y 8×18 a 10 pt; se descuentan el panel de Plasma,
-# la barra de título y el relleno de kitty.
+# Tamaño y sitio, como Calamares: una ventana grande pero no maximizada, centrada en la zona útil
+# de la pantalla principal (la pantalla menos el panel de Plasma): el 92 % del alto y como mucho
+# 1,4 veces ese alto de ancho, sin pasar del 90 % del ancho. La coloca KWin con un script, que
+# conoce la zona útil exacta (clientArea) esté donde esté el panel; aquí solo se elige la letra:
+# 10 pt si así caben las 53 filas que necesita el instalador para no tener scroll y a 11 no.
+# Celda de JetBrains Mono: unos 9×20 px lógicos a 11 pt y 8×18 a 10 pt.
 read -r cols rows font < <(kscreen-doctor -j 2>/dev/null | python3 -c '
 import json, sys
-want_cols, want_rows = 132, 53
+want_rows = 53
 try:
     outs = [o for o in json.load(sys.stdin)["outputs"] if o.get("enabled") and o.get("currentModeId")]
     o = min(outs, key=lambda o: o.get("priority") or 99)
@@ -22,18 +23,41 @@ try:
     w, h = mode["width"] / scale, mode["height"] / scale
     if o.get("rotation") in (2, 8):
         w, h = h, w
-    for font, cell_w, cell_h in ((11, 9, 20), (10, 8, 18)):
-        cols = int((w - 60) // cell_w)
-        rows = int((h - 44 - 40 - 40) // cell_h)    # panel, barra de título, relleno y margen
-        if rows >= want_rows:
-            break
-    if rows < want_rows and font == 10:
-        font, cols, rows = 11, int((w - 60) // 9), int((h - 124) // 20)   # no se ve mejor a 10
-    print(max(80, min(want_cols, cols)), max(24, min(want_rows, rows)), font)
+    h -= 44                                     # panel (aproximado: KWin pone el sitio exacto)
+    win_h = h * 0.92
+    win_w = min(w * 0.90, win_h * 1.4)
+    inner_w, inner_h = win_w - 16, win_h - 30 - 16    # relleno de kitty y barra de título
+    font, cw, ch = 11, 9, 20
+    if inner_h // 20 < want_rows <= inner_h // 18:
+        font, cw, ch = 10, 8, 18
+    print(max(80, int(inner_w // cw)), max(24, int(inner_h // ch)), font)
 except Exception:
-    print(want_cols, 40, 11)
+    print(132, 40, 11)
 ' 2>/dev/null)
 [[ $cols =~ ^[0-9]+$ && $rows =~ ^[0-9]+$ && $font =~ ^[0-9]+$ ]] || { cols=132; rows=40; font=11; }
+
+# Script de KWin que centra la ventana del instalador en cuanto aparece (kitty: clase isoinstall;
+# konsole de respaldo: el título lleva «isoinstall»). Se descarga al cerrar el instalador.
+kwin_script=isoinstall-place
+kwin() { dbus-send --session --print-reply --dest=org.kde.KWin /Scripting "org.kde.kwin.Scripting.$@" >/dev/null 2>&1; }
+js=$(mktemp --suffix=.js)
+cat >"$js" <<'JS'
+function place(w) {
+    if (!w || !w.normalWindow) return;
+    if (w.resourceClass != "isoinstall" && String(w.caption).indexOf("isoinstall") < 0) return;
+    if (w.fullScreen) w.fullScreen = false;
+    w.setMaximize(false, false);
+    var a = workspace.clientArea(KWin.MaximizeArea, w);
+    var h = Math.round(a.height * 0.92);
+    var wd = Math.round(Math.min(a.width * 0.90, h * 1.4));
+    w.frameGeometry = {x: Math.round(a.x + (a.width - wd) / 2), y: Math.round(a.y + (a.height - h) / 2),
+                       width: wd, height: h};
+}
+workspace.windowAdded.connect(place);
+JS
+kwin unloadScript "string:$kwin_script"
+kwin loadScript "string:$js" "string:$kwin_script" && kwin start
+trap 'kwin unloadScript "string:$kwin_script"; rm -f "$js"' EXIT
 
 marker=/tmp/isoinstall.ui-started      # lo crea el instalador al arrancar
 run=(sudo env COLORTERM=truecolor "LANG=${LANG:-C.UTF-8}" isoinstall)
@@ -43,4 +67,4 @@ kitty --class isoinstall --title "Instalar @DISTRO_NAME@" -o hide_window_decorat
     -o "initial_window_height=${rows}c" "${run[@]}" 2>>/tmp/isoinstall-window.log
 [[ -e $marker ]] && exit 0
 # kitty no pudo abrir (necesita OpenGL 3.3): konsole.
-exec konsole --separate --hide-menubar -p "TerminalColumns=$cols" -p "TerminalRows=$rows" -e "${run[@]}"
+konsole --separate --hide-menubar -p "TerminalColumns=$cols" -p "TerminalRows=$rows" -e "${run[@]}"
