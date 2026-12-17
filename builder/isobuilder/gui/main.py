@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import sys
+import tempfile
 import traceback
 from pathlib import Path
 
@@ -120,11 +121,12 @@ class WelcomePage(QWidget):
 
 
 class MainWindow(QMainWindow):
-    def __init__(self, autoload: bool = True) -> None:
+    def __init__(self, autoload: bool = True, settings: QSettings | None = None) -> None:
         super().__init__()
         self.setWindowTitle("isobuilder")
         self.resize(1180, 840)
-        self.settings = QSettings("isobuilder", "isobuilder")
+        # Los tests pasan su propio QSettings: nunca tocan la configuración real del usuario.
+        self.settings = settings or QSettings("isobuilder", "isobuilder")
         self.project = None
 
         self.pages = [ProjectPage(), SoftwarePage(), PlasmaPage(), BuildPage(self.save), TestPage(),
@@ -152,7 +154,10 @@ class MainWindow(QMainWindow):
         tl.addWidget(self.path_label, 1)
         self.saved = label("", "Help", wrap=False)
         tl.addWidget(self.saved)
-        tl.addWidget(button("Otra distro…", "Crear una distro nueva o abrir otra.", slot=self.show_welcome))
+        tl.addWidget(button("Crear o abrir otra distro…",
+                            "Vuelve a la pantalla de inicio para crear una distro nueva\n"
+                            "o abrir otra que ya tengas. Lo de ahora queda guardado.",
+                            slot=self.show_welcome))
 
         footer = QWidget()
         footer.setObjectName("Footer")
@@ -193,7 +198,8 @@ class MainWindow(QMainWindow):
         QShortcut(QKeySequence.Save, self, activated=self.save)
 
         last = self.settings.value("last_project", "") if autoload else ""
-        if last and Path(last).is_file():
+        # Un proyecto en la carpeta temporal no es de verdad (pruebas): no se reabre.
+        if last and Path(last).is_file() and not Path(last).is_relative_to(tempfile.gettempdir()):
             self.open_project(Path(last))
 
     # navegación -------------------------------------------------------------------------------
@@ -273,7 +279,7 @@ class MainWindow(QMainWindow):
             QMessageBox.warning(self, "No se puede abrir", str(exc))
             return
         self.settings.setValue("last_project", str(path))
-        self.path_label.setText(f"{self.project.name}   ·   {path.parent}")
+        self._show_header()
         self.saved.setText("")
         for page in self.pages:
             page.load(self.project)
@@ -285,6 +291,14 @@ class MainWindow(QMainWindow):
         self._refresh_footer(0)
         self._refresh_nav()
 
+    def _show_header(self) -> None:
+        folder = str(self.project.root)
+        home = str(Path.home())
+        if folder.startswith(home):
+            folder = "~" + folder[len(home):]
+        self.path_label.setText(f"Estás editando «{self.project.name}»   ·   guardada en {folder}")
+        self.path_label.setToolTip(str(self.project.root))
+
     def _save_quiet(self) -> bool:
         errors = self.project.validate()
         if errors:
@@ -292,7 +306,7 @@ class MainWindow(QMainWindow):
                                 "Antes de seguir, revisa esto:\n\n" + "\n".join(errors))
             return False
         save_project(self.project)
-        self.path_label.setText(f"{self.project.name}   ·   {self.project.root}")
+        self._show_header()
         self.saved.setText("Guardado automáticamente ✓")
         return True
 

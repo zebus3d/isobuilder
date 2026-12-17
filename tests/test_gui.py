@@ -27,13 +27,12 @@ def app():
 
 @pytest.fixture
 def window(app, tmp_path, monkeypatch):
-    QSettings.setDefaultFormat(QSettings.IniFormat)
-    QSettings.setPath(QSettings.IniFormat, QSettings.UserScope, str(tmp_path / "settings"))
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    settings = QSettings(str(tmp_path / "settings.ini"), QSettings.IniFormat)
     # sin red ni herramientas reales: las comprobaciones son deterministas
     monkeypatch.setattr(readiness, "build_checks", lambda p, online=None: [
         readiness.Check("tools", False, "Faltan herramientas", "x", "install:archiso")])
-    w = MainWindow(autoload=False)
+    w = MainWindow(autoload=False, settings=settings)
     w.resize(1180, 840)
     w.show()
     yield w
@@ -54,6 +53,8 @@ def test_welcome_creates_project_and_guides(window, tmp_path):
     assert not window.welcome.create_btn.isEnabled()          # sin nombre no se puede
     toml = create(window, tmp_path)
     assert toml.is_file() and window.project.id == "prueba-espanola"
+    assert window.settings.fileName().startswith(str(tmp_path))      # nunca la config real
+    assert "Estás editando «Prueba Española»" in window.path_label.text()
     assert window.root.currentIndex() == 1
     assert window.step_label.text() == "Paso 1 de 5"
     assert window.next_btn.text() == "Siguiente: Programas →"
