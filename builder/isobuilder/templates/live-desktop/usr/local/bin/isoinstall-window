@@ -6,12 +6,41 @@
 # Ya abierto: no se abre otro (el particionado y pacman no admiten dos a la vez).
 pgrep -x isoinstall >/dev/null && exit 0
 
+# Tamaño: el que necesita el instalador para que ningún paso tenga scroll (medido: 132×53;
+# solo «Software» y el particionado manual, que son listas largas, lo tienen siempre), o el
+# mayor que quepa en la pantalla principal (a 11 pt, o a 10 pt si así cabe entero). Celda de
+# JetBrains Mono: unos 9×20 px lógicos a 11 pt y 8×18 a 10 pt; se descuentan el panel de Plasma,
+# la barra de título y el relleno de kitty.
+read -r cols rows font < <(kscreen-doctor -j 2>/dev/null | python3 -c '
+import json, sys
+want_cols, want_rows = 132, 53
+try:
+    outs = [o for o in json.load(sys.stdin)["outputs"] if o.get("enabled") and o.get("currentModeId")]
+    o = min(outs, key=lambda o: o.get("priority") or 99)
+    mode = next(m for m in o["modes"] if m["id"] == o["currentModeId"])["size"]
+    scale = float(o.get("scale") or 1)
+    w, h = mode["width"] / scale, mode["height"] / scale
+    if o.get("rotation") in (2, 8):
+        w, h = h, w
+    for font, cell_w, cell_h in ((11, 9, 20), (10, 8, 18)):
+        cols = int((w - 60) // cell_w)
+        rows = int((h - 44 - 40 - 40) // cell_h)    # panel, barra de título, relleno y margen
+        if rows >= want_rows:
+            break
+    if rows < want_rows and font == 10:
+        font, cols, rows = 11, int((w - 60) // 9), int((h - 124) // 20)   # no se ve mejor a 10
+    print(max(80, min(want_cols, cols)), max(24, min(want_rows, rows)), font)
+except Exception:
+    print(want_cols, 40, 11)
+' 2>/dev/null)
+[[ $cols =~ ^[0-9]+$ && $rows =~ ^[0-9]+$ && $font =~ ^[0-9]+$ ]] || { cols=132; rows=40; font=11; }
+
 marker=/tmp/isoinstall.ui-started      # lo crea el instalador al arrancar
 run=(sudo env COLORTERM=truecolor "LANG=${LANG:-C.UTF-8}" isoinstall)
 sudo rm -f "$marker"
 kitty --class isoinstall --title "Instalar @DISTRO_NAME@" -o hide_window_decorations=no \
-    -o font_size=11 -o remember_window_size=no -o initial_window_width=112c \
-    -o initial_window_height=34c "${run[@]}" 2>>/tmp/isoinstall-window.log
+    -o font_size=$font -o remember_window_size=no -o "initial_window_width=${cols}c" \
+    -o "initial_window_height=${rows}c" "${run[@]}" 2>>/tmp/isoinstall-window.log
 [[ -e $marker ]] && exit 0
 # kitty no pudo abrir (necesita OpenGL 3.3): konsole.
-exec konsole --separate --hide-menubar -p TerminalColumns=112 -p TerminalRows=34 -e "${run[@]}"
+exec konsole --separate --hide-menubar -p "TerminalColumns=$cols" -p "TerminalRows=$rows" -e "${run[@]}"

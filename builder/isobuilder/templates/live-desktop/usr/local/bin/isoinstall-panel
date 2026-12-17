@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+# Barra de tareas del escritorio live de @DISTRO_NAME@. Plasma trae de serie un acceso a Discover,
+# que en el live no está (salía «org.kde.discover.desktop» sin icono): se cambian los anclados por
+# el instalador, Dolphin, Konsole y el navegador de la distro. Plasma no lee estos anclados de
+# ningún fichero antes de crear el panel, así que se cambian por D-Bus en cuanto plasmashell está.
+# El script devuelve cuántas barras cambió: 0 o nada es que el panel aún no existe, y se reintenta.
+
+script='var n = 0;
+panels().forEach(function (panel) {
+    panel.widgets().forEach(function (w) {
+        if (w.type == "org.kde.plasma.icontasks" || w.type == "org.kde.plasma.taskmanager") {
+            w.currentConfigGroup = ["General"];
+            w.writeConfig("launchers", ["applications:isoinstall.desktop",
+                "applications:org.kde.dolphin.desktop", "applications:org.kde.konsole.desktop",
+                "applications:@BROWSER_DESKTOP@"]);
+            w.reloadConfig();
+            n++;
+        }
+    });
+});
+print(n);'
+
+for _ in $(seq 60); do
+    out=$(busctl --user call org.kde.plasmashell /PlasmaShell org.kde.PlasmaShell evaluateScript \
+        s "$script" 2>/dev/null)
+    [[ $out =~ \"[1-9] ]] && exit 0
+    sleep 1
+done
+exit 1

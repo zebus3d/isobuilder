@@ -1,0 +1,6 @@
+[Desktop Entry]
+Type=Application
+Name=Barra del escritorio live
+Exec=/usr/local/bin/isoinstall-panel
+NoDisplay=true
+X-KDE-autostart-phase=2

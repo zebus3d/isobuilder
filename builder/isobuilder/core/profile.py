@@ -33,7 +33,10 @@ LIVE_DESKTOP_PACKAGES = [
 ]
 EXEC_FILES = ["/usr/local/bin/isoinstall-launch"]
 DESKTOP_EXEC_FILES = ["/usr/local/bin/isoinstall-getty", "/usr/local/bin/isoinstall-session",
-                      "/usr/local/bin/isoinstall-window"]
+                      "/usr/local/bin/isoinstall-window", "/usr/local/bin/isoinstall-panel"]
+# Navegador del live si el catálogo no marca ninguno: (paquetes, .desktop)
+FALLBACK_BROWSER = (["firefox"], "firefox.desktop")
+HTTP_MIME = "x-scheme-handler/http"
 DESKTOP_PARAM = "isoinstall.mode=desktop"     # lo lee isoinstall-getty
 LIVE_USER, LIVE_UID = "live", 1000
 
@@ -51,15 +54,17 @@ def generate_profile(project: Project, repo_dir: Path, releng: Path = RELENG,
     _boot_menus(profile, project.name)
     if desktop:
         _desktop_boot_entries(profile, project.name)
-    extra = (LIVE_DESKTOP_PACKAGES + ([f"{project.id}-plasma-config"] if plasma_profile else [])
-             if desktop else [])
+    browser_pkgs, browser_desktop, browser_mimes = live_browser(catalog_src)
+    extra = (LIVE_DESKTOP_PACKAGES + browser_pkgs
+             + ([f"{project.id}-plasma-config"] if plasma_profile else []) if desktop else [])
     _packages(profile / "packages.x86_64", project, extra)
     _pacman_conf(profile, project, repo_dir)
 
     air = profile / "airootfs"
     _overlay_templates(air, project, "airootfs")
     if desktop:
-        _overlay_templates(air, project, "live-desktop")
+        _overlay_templates(air, project, "live-desktop", {"@BROWSER_DESKTOP@": browser_desktop})
+        _live_mimeapps(air, browser_mimes)
         _live_user(air)
         _live_locale(air, project.installer_defaults.get("locale", ""))
     _installer_data(air, project, catalog_src, plasma_profile, own_programs or [])
@@ -190,7 +195,32 @@ def _pacman_conf(profile: Path, p: Project, repo_dir: Path) -> None:
     live.write_text(base + repo_section(p.id, f"file:///opt/{p.id}/repo"))
 
 
-def _overlay_templates(air: Path, p: Project, which: str) -> None:
+def live_browser(catalog_src: Path | None) -> tuple[list[str], str, dict[str, str]]:
+    """El navegador del escritorio live: el del catálogo que se marca de serie y abre http
+    (en ThunderOS, Brave), por coherencia con lo que se instala; si no hay, Firefox."""
+    items = []
+    if catalog_src and catalog_src.is_file():
+        try:
+            items = parse_catalog(tomllib.loads(catalog_src.read_text())).items()
+        except (OSError, ValueError):
+            items = []
+    browsers = [i for i in items if HTTP_MIME in i.mime_defaults]
+    pick = next((i for i in browsers if i.default), browsers[0] if browsers else None)
+    if pick is None:
+        pkgs, desktop = FALLBACK_BROWSER
+        return list(pkgs), desktop, {}
+    return list(pick.packages), pick.mime_defaults[HTTP_MIME], dict(pick.mime_defaults)
+
+
+def _live_mimeapps(air: Path, mimes: dict[str, str]) -> None:
+    """Los enlaces del live se abren con su navegador."""
+    if mimes:
+        f = air / "etc/xdg/mimeapps.list"
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_text("[Default Applications]\n" + "".join(f"{k}={v}\n" for k, v in mimes.items()))
+
+
+def _overlay_templates(air: Path, p: Project, which: str, extra_subs: dict[str, str] | None = None) -> None:
     src = TEMPLATES / which
     for f in src.rglob("*"):
         if f.is_file():
@@ -198,6 +228,8 @@ def _overlay_templates(air: Path, p: Project, which: str) -> None:
             dest.parent.mkdir(parents=True, exist_ok=True)
             text = f.read_text().replace("@DISTRO_NAME@", p.name).replace("@DISTRO_ID@", p.id) \
                 .replace("@XKB_LAYOUT@", p.live_xkb_layout).replace("@KEYMAP@", p.live_keymap)
+            for key, value in (extra_subs or {}).items():
+                text = text.replace(key, value)
             dest.write_text(text)
     if which == "airootfs":
         (air / "etc/vconsole.conf").write_text(f"KEYMAP={p.live_keymap}\nFONT=ter-v22n\n")

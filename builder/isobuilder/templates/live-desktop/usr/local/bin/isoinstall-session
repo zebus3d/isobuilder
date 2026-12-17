@@ -15,6 +15,12 @@ if compgen -G "/dev/dri/card*" >/dev/null && command -v startplasma-wayland >/de
     cfg kxkbrc Layout LayoutList "@XKB_LAYOUT@"
     cfg kxkbrc Layout Use true
     cfg baloofilerc "Basic Settings" Indexing-Enabled false
+    # Tema oscuro (Breeze Dark), salvo que la home ya traiga uno (el perfil de Plasma de la
+    # distro en /etc/skel). Sin sesión gráfica todavía: se aplica con la plataforma offscreen.
+    if ! grep -qs '^LookAndFeelPackage=' "$HOME/.config/kdeglobals"; then
+        QT_QPA_PLATFORM=offscreen plasma-apply-lookandfeel -a org.kde.breezedark.desktop \
+            >>"$log" 2>&1
+    fi
     # Acceso directo en el escritorio (Escritorio, Desktop… según el idioma).
     xdg-user-dirs-update 2>>"$log"
     desk=$(xdg-user-dir DESKTOP 2>/dev/null)
