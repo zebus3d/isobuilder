@@ -252,3 +252,15 @@ def test_brave_is_default_browser():
     mime = next(a for s in plan.steps for a in s.actions
                 if isinstance(a, WriteFile) and a.path == "/etc/xdg/mimeapps.list")
     assert "x-scheme-handler/https=brave-browser.desktop" in mime.content
+
+
+def test_yay_only_when_something_comes_from_aur():
+    # De serie va Brave (AUR) → yay para poder actualizarlo
+    assert "yay-bin" in build_plan(cfg(), hw(), PROFILES, CATALOG).packages
+    # Sin nada de AUR (sin Brave y con una NVIDIA moderna) → ni yay ni paru
+    plan = build_plan(cfg(software=["libreoffice"]), hw(), PROFILES, CATALOG)
+    assert "yay-bin" not in plan.packages and not any("paru" in p for p in plan.packages)
+    # Una GTX 1060 necesita el 580xx de AUR → yay vuelve
+    old = hw()
+    old.pci = [PciDevice("0300", "10de", "1c03")]
+    assert "yay-bin" in build_plan(cfg(software=[]), old, PROFILES, CATALOG).packages

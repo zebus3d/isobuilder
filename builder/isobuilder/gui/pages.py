@@ -144,8 +144,9 @@ class PackagesPage(Page):
         valid = lambda name: bool(PKG_RE.match(name))  # noqa: E731
         self.body.addWidget(label("Paquetes de AUR", "Section"))
         self.body.addWidget(label("Se compilan con makepkg y viajan en la ISO. Los programas del "
-                                  "catálogo marcados como AUR (Brave) se añaden solos.", "Help"))
-        self.aur = ListEditor("paru-bin …", "Paquetes de AUR que se compilan para el repo local.", valid)
+                                  "catálogo marcados como AUR (Brave) se añaden solos. Si hay algo de AUR, se "
+                                  "añade yay para poder actualizarlo.", "Help"))
+        self.aur = ListEditor("nombre-del-paquete …", "Paquetes de AUR que se compilan para el repo local.", valid)
         self.aur.setMinimumHeight(180)
         self.body.addWidget(self.aur)
         self.nvidia = QCheckBox("Incluir drivers NVIDIA para gráficas antiguas (580xx y 470xx)")

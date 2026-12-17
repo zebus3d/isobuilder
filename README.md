@@ -7,7 +7,7 @@ desaparecido Anarchy Linux pero con aspecto moderno: color real, ratón y teclad
 
 - **Builder** (`isobuilder`, CLI y GUI PySide6): a partir de un proyecto TOML genera la ISO con
   `archiso` (perfil `releng`), compila lo que haga falta de AUR (Brave, drivers NVIDIA antiguos,
-  paru…) en un **repo local que viaja dentro de la ISO**, y empaqueta **tu configuración de Plasma**.
+  yay solo si hace falta…) en un **repo local que viaja dentro de la ISO**, y empaqueta **tu configuración de Plasma**.
 - **Instalador** (`isoinstall`): arranca solo en la ISO dentro de `cage` + `kitty` (respaldo:
   `foot` sin OpenGL y, por último, la consola). Asistente con:
   - disco entero, **junto a Windows/otro Linux** o **manual** (cfdisk + asignar puntos de montaje);

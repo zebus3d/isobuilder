@@ -13,6 +13,7 @@ from typing import Callable
 import isoinstall
 from isoinstall.backend.catalog import BUILTIN_FILE as DEFAULT_CATALOG, load_catalog
 from isoinstall.backend.drivers import NVIDIA_AUR_PACKAGES
+from isoinstall.backend.plan import AUR_HELPER
 
 from . import localrepo
 from .profile import RELENG, generate_profile
@@ -40,6 +41,8 @@ def aur_wanted(project: Project) -> list[str]:
     names = project.aur_packages + catalog.aur_packages()
     if project.nvidia_legacy:
         names += NVIDIA_AUR_PACKAGES
+    if names:   # si se instala algo de AUR, que se pueda actualizar (con yay)
+        names.append(AUR_HELPER)
     return list(dict.fromkeys(names))
 
 

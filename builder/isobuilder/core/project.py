@@ -162,7 +162,7 @@ primary = "#7aa2f7"
 accent = "#7dcfff"
 
 [aur]
-packages = ["paru-bin"]     # se compilan y van en el repo local de la ISO
+packages = []               # extras de AUR (solo si hace falta); yay se añade solo si hay alguno
 nvidia_legacy = true        # incluir drivers NVIDIA 580xx y 470xx para gráficas antiguas
 
 [plasma]

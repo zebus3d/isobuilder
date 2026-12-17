@@ -13,8 +13,12 @@ from .catalog import Catalog
 from .config import InstallConfig
 from .desktop import DesktopProfile
 from .disk import Layout, PlanError, build_disk_step
-from .drivers import TOUCHPAD_XORG, DriverPlan, choose_drivers
+from .drivers import NVIDIA_AUR_PACKAGES, TOUCHPAD_XORG, DriverPlan, choose_drivers
 from .hardware import Hardware
+
+# Ayudante de AUR: solo se instala si el sistema lleva algo de AUR (Brave, NVIDIA antiguos…),
+# para poder actualizarlo. Viaja precompilado en el repo local de la ISO.
+AUR_HELPER = "yay-bin"
 
 BASE_PACKAGES = [
     "base", "base-devel", "linux-firmware", "networkmanager", "sudo", "nano", "vim",
@@ -59,6 +63,9 @@ def build_plan(cfg: InstallConfig, hw: Hardware, profiles: dict[str, DesktopProf
     drivers = (choose_drivers(hw.pci, hw.cpu_vendor, hw.laptop, multilib, cfg.nvidia_driver)
                if cfg.gpu_drivers else DriverPlan(packages=["linux-firmware"]))
     packages = _packages(cfg, hw, lay, desktop, sw_pkgs, drivers)
+    aur = set(catalog.aur_packages()) | set(NVIDIA_AUR_PACKAGES)
+    if any(p in aur for p in packages) and AUR_HELPER not in packages:
+        packages.append(AUR_HELPER)
     services = _services(cfg, hw, lay, desktop, sw_services, drivers)
 
     steps = [

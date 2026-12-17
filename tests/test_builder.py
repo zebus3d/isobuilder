@@ -63,7 +63,7 @@ def test_invalid_project(tmp_path):
 
 def test_aur_wanted_includes_brave_and_nvidia(project):
     names = aur_wanted(project)
-    assert "brave-bin" in names and "paru-bin" in names
+    assert "brave-bin" in names and "yay-bin" in names and "paru-bin" not in names
     assert "nvidia-580xx-dkms" in names and "nvidia-470xx-utils" in names
 
 
@@ -166,10 +166,10 @@ def test_project_and_catalog_roundtrip(project):
     from isoinstall.backend.catalog import load_catalog, parse_catalog
     from isobuilder.core.tomlwrite import catalog_to_toml, save_project
     project.name = 'Distro "con" comillas'
-    project.aur_packages = ["paru-bin", "brave-bin"]
+    project.aur_packages = ["foo-bin", "brave-bin"]
     save_project(project)
     again = load_project(project.path)
-    assert again.name == project.name and again.aur_packages == ["paru-bin", "brave-bin"]
+    assert again.name == project.name and again.aur_packages == ["foo-bin", "brave-bin"]
     assert again.installer_defaults == project.installer_defaults
     cat = load_catalog(project.catalog_path())
     back = parse_catalog(tomllib.loads(catalog_to_toml(cat)))
