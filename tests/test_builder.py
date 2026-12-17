@@ -159,3 +159,20 @@ def test_isoinstall_pkgbuild(tmp_path):
     text = (pkg / "PKGBUILD").read_text()
     assert "pkgver=0.1.0" in text and "python-textual" in text
     assert (pkg / "isoinstall/app.py").is_file() and not list(pkg.rglob("__pycache__"))
+
+
+def test_project_and_catalog_roundtrip(project):
+    import tomllib
+    from isoinstall.backend.catalog import load_catalog, parse_catalog
+    from isobuilder.core.tomlwrite import catalog_to_toml, save_project
+    project.name = 'Distro "con" comillas'
+    project.aur_packages = ["paru-bin", "brave-bin"]
+    save_project(project)
+    again = load_project(project.path)
+    assert again.name == project.name and again.aur_packages == ["paru-bin", "brave-bin"]
+    assert again.installer_defaults == project.installer_defaults
+    cat = load_catalog(project.catalog_path())
+    back = parse_catalog(tomllib.loads(catalog_to_toml(cat)))
+    assert [i.id for i in back.items()] == [i.id for i in cat.items()]
+    assert back.item("brave").mime_defaults == cat.item("brave").mime_defaults
+    assert back.item("steam").repos == ["multilib"] and back.item("brave").aur

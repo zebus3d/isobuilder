@@ -1,0 +1,69 @@
+"""Todo el aspecto de la GUI: colores y QSS en un solo sitio."""
+
+BG = "#16161e"
+SURFACE = "#1f2335"
+SURFACE_ALT = "#292e42"
+BORDER = "#3b4261"
+TEXT = "#c0caf5"
+MUTED = "#8a93b8"          # 5.6:1 sobre SURFACE
+PRIMARY = "#7aa2f7"
+PRIMARY_TEXT = "#16161e"
+DANGER = "#f7768e"
+SUCCESS = "#9ece6a"
+
+
+def build_qss() -> str:
+    return f"""
+QWidget {{ background: {BG}; color: {TEXT}; font-size: 13px; }}
+QToolTip {{ background: {SURFACE_ALT}; color: {TEXT}; border: 1px solid {BORDER}; padding: 6px; }}
+
+QWidget#Transparent, QWidget#Page, QScrollArea, QScrollArea > QWidget > QWidget {{ background: transparent; }}
+QLabel {{ background: transparent; }}
+QLabel#PageTitle {{ font-size: 20px; font-weight: 600; color: {PRIMARY}; }}
+QLabel#Help {{ color: {MUTED}; }}
+QLabel#Section {{ font-weight: 600; color: {PRIMARY}; padding-top: 8px; }}
+QLabel#ProjectPath {{ color: {MUTED}; }}
+QLabel#Ok {{ color: {SUCCESS}; }}
+QLabel#Error {{ color: {DANGER}; }}
+
+QListWidget#Nav {{ background: {SURFACE}; border: none; border-right: 1px solid {BORDER};
+                   padding-top: 8px; outline: 0; }}
+QListWidget#Nav::item {{ padding: 10px 16px; border-radius: 6px; margin: 2px 8px; }}
+QListWidget#Nav::item:selected {{ background: {SURFACE_ALT}; color: {PRIMARY}; }}
+QListWidget#Nav::item:hover {{ background: {SURFACE_ALT}; }}
+
+QWidget#TopBar {{ background: {SURFACE}; border-bottom: 1px solid {BORDER}; }}
+
+QLineEdit, QComboBox, QSpinBox, QPlainTextEdit, QListWidget, QTreeWidget {{
+    background: {SURFACE}; border: 1px solid {BORDER}; border-radius: 6px; padding: 5px 8px;
+    selection-background-color: {PRIMARY}; selection-color: {PRIMARY_TEXT};
+}}
+QLineEdit:focus, QComboBox:focus, QPlainTextEdit:focus {{ border-color: {PRIMARY}; }}
+QComboBox::drop-down {{ border: none; width: 24px; }}
+QComboBox QAbstractItemView {{ background: {SURFACE}; border: 1px solid {BORDER}; }}
+QPlainTextEdit#Log {{ font-family: "JetBrains Mono", monospace; font-size: 12px; }}
+QTreeWidget::item, QListWidget::item {{ padding: 3px; }}
+QHeaderView::section {{ background: {SURFACE_ALT}; color: {MUTED}; border: none; padding: 5px; }}
+
+QPushButton {{ background: {SURFACE_ALT}; border: 1px solid {BORDER}; border-radius: 6px;
+               padding: 7px 16px; }}
+QPushButton:hover {{ border-color: {PRIMARY}; }}
+QPushButton:disabled {{ color: {MUTED}; border-color: {SURFACE_ALT}; }}
+QPushButton#Primary {{ background: {PRIMARY}; color: {PRIMARY_TEXT}; border: none; font-weight: 600; }}
+QPushButton#Primary:hover {{ background: #8fb3ff; }}
+QPushButton#Primary:disabled {{ background: {SURFACE_ALT}; color: {MUTED}; }}
+QPushButton#Danger {{ border-color: {DANGER}; color: {DANGER}; }}
+QPushButton#Danger:disabled {{ color: {MUTED}; border-color: {SURFACE_ALT}; }}
+
+QCheckBox, QRadioButton {{ background: transparent; spacing: 8px; }}
+QCheckBox::indicator, QRadioButton::indicator {{ width: 16px; height: 16px; background: {SURFACE};
+    border: 1px solid {MUTED}; border-radius: 4px; }}
+QRadioButton::indicator {{ border-radius: 8px; }}
+QCheckBox::indicator:checked, QRadioButton::indicator:checked {{ background: {PRIMARY};
+    border-color: {PRIMARY}; }}
+QCheckBox::indicator:hover, QRadioButton::indicator:hover {{ border-color: {PRIMARY}; }}
+
+QProgressBar {{ background: {SURFACE}; border: 1px solid {BORDER}; border-radius: 6px;
+                text-align: center; height: 18px; }}
+QProgressBar::chunk {{ background: {PRIMARY}; border-radius: 5px; }}
+"""
