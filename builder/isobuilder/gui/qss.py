@@ -1,5 +1,9 @@
 """Todo el aspecto de la GUI: colores y QSS en un solo sitio."""
 
+from pathlib import Path
+
+ASSETS = Path(__file__).resolve().parent / "assets"
+
 # Grises neutros (sin tinte azul); el azul queda solo como color de acento.
 BG = "#1a1a1a"
 SURFACE = "#242424"
@@ -7,14 +11,17 @@ SURFACE_ALT = "#2f2f2f"
 BORDER = "#5a5a5a"
 TEXT = "#e6e6e6"           # 13.9:1 sobre BG
 MUTED = "#a3a3a3"          # 6.15:1 sobre SURFACE, 5.31:1 sobre SURFACE_ALT (medido)
-PRIMARY = "#7aa2f7"
-PRIMARY_TEXT = "#1a1a1a"       # 6.91:1 sobre PRIMARY
+PRIMARY = "#3daee9"           # azul (el acento de Breeze); 6.99:1 sobre BG, 5.37:1 sobre SURFACE_ALT
+PRIMARY_TEXT = "#1a1a1a"       # 6.99:1 sobre PRIMARY
+PRIMARY_HOVER = "#61bff0"
+CHECK_FILL = "#1f7fc4"         # casilla marcada: palomita blanca a 4.29:1, casilla a 3.62:1 sobre SURFACE
 DANGER = "#f7768e"
 SUCCESS = "#9ece6a"
 WARN = "#e0af68"
 
 
 def build_qss() -> str:
+    check = (ASSETS / "check.svg").as_posix()
     return f"""
 QWidget {{ background: {BG}; color: {TEXT}; font-size: 13px; }}
 QToolTip {{ background: {SURFACE_ALT}; color: {TEXT}; border: 1px solid {BORDER}; padding: 6px; }}
@@ -52,7 +59,7 @@ QPushButton {{ background: {SURFACE_ALT}; border: 1px solid {BORDER}; border-rad
 QPushButton:hover {{ border-color: {PRIMARY}; }}
 QPushButton:disabled {{ color: {MUTED}; border-color: {SURFACE_ALT}; }}
 QPushButton#Primary {{ background: {PRIMARY}; color: {PRIMARY_TEXT}; border: none; font-weight: 600; }}
-QPushButton#Primary:hover {{ background: #8fb3ff; }}
+QPushButton#Primary:hover {{ background: {PRIMARY_HOVER}; }}
 QPushButton#Primary:disabled {{ background: {SURFACE_ALT}; color: {MUTED}; }}
 QPushButton#Danger {{ border-color: {DANGER}; color: {DANGER}; }}
 QPushButton#Danger:disabled {{ color: {MUTED}; border-color: {SURFACE_ALT}; }}
@@ -61,8 +68,10 @@ QCheckBox, QRadioButton {{ background: transparent; spacing: 8px; }}
 QCheckBox::indicator, QRadioButton::indicator {{ width: 16px; height: 16px; background: {SURFACE};
     border: 1px solid {MUTED}; border-radius: 4px; }}
 QRadioButton::indicator {{ border-radius: 8px; }}
-QCheckBox::indicator:checked, QRadioButton::indicator:checked {{ background: {PRIMARY};
-    border-color: {PRIMARY}; }}
+QCheckBox::indicator:checked {{ background: {CHECK_FILL}; border-color: {CHECK_FILL};
+    image: url("{check}"); }}
+QCheckBox::indicator:checked:disabled {{ background: {BORDER}; border-color: {BORDER}; }}
+QRadioButton::indicator:checked {{ background: {PRIMARY}; border-color: {PRIMARY}; }}
 QCheckBox::indicator:hover, QRadioButton::indicator:hover {{ border-color: {PRIMARY}; }}
 
 
@@ -93,7 +102,7 @@ QFrame#WarnCard QPushButton#Primary, QFrame#CheckRow QPushButton#Primary {{ back
 
 QToolButton#Disclosure {{ background: transparent; border: none; color: {PRIMARY}; font-weight: 600;
                           padding: 4px 0; }}
-QToolButton#Disclosure:hover {{ color: #a9c1ff; }}
+QToolButton#Disclosure:hover {{ color: {PRIMARY_HOVER}; }}
 
 QWidget#Footer {{ background: {SURFACE}; border-top: 1px solid {BORDER}; }}
 QLabel#FooterStep {{ color: {MUTED}; }}
