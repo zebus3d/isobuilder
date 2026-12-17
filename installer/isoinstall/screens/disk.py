@@ -23,12 +23,14 @@ def partition_guide() -> Group:
 
     def section(title: str, rows: list[tuple[str, str, str]]) -> None:
         if parts:
-            parts.append(Text(""))
+            parts.append(Text("\n"))      # más aire entre secciones que entre entradas
         parts.append(Text(title, style="bold underline"))
         t = Table.grid(padding=(0, 2))
         t.add_column(no_wrap=True, min_width=22)
         t.add_column()
-        for color, name, text in rows:
+        for i, (color, name, text) in enumerate(rows):
+            if i:
+                t.add_row("", "")          # una línea de aire entre entradas: no se mezclan
             t.add_row(Text.assemble(("■ ", color), (name, "bold")), Text(text))
         parts.append(t)
 
