@@ -123,3 +123,20 @@ def test_hostinfo_and_make_id(tmp_path):
     if Path("/usr/share/zoneinfo/zone.tab").exists():
         assert h.mirror_country == "Spain"
     assert make_id("Mi Distro Española") == "mi-distro-espanola" and make_id("123") == "d123"
+
+
+def test_add_own_pkgbuilds_folder(window, tmp_path):
+    toml = create(window, tmp_path)
+    adv = window.pages[5]
+    window.nav.setCurrentRow(5)
+    recetas = tmp_path / "recetas"
+    for name in ("uno", "dos"):
+        (recetas / name).mkdir(parents=True)
+        (recetas / name / "PKGBUILD").write_text("pkgname=x\n")
+    (recetas / "sin-receta").mkdir()
+    assert adv.add_own_folder(recetas) == [str(recetas / "dos"), str(recetas / "uno")]
+    assert adv.add_own_folder(recetas / "uno") == []           # sin repetir
+    adv.add_own_folder(recetas / "sin-receta")
+    assert not adv.own_error.isHidden()
+    window.nav.setCurrentRow(1)
+    assert load_project(toml).own_pkgbuilds == [str(recetas / "dos"), str(recetas / "uno")]

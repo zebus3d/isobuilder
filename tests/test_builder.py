@@ -189,3 +189,57 @@ def test_new_project_defaults_are_spain(tmp_path):
     assert p.installer_defaults["locale"] == "es_ES.UTF-8"
     assert p.installer_defaults["timezone"] == "Europe/Madrid"
     assert p.installer_defaults["mirror_country"] == "Spain"
+
+
+MINI_PKGBUILD = '''pkgname={name}
+pkgver=1
+pkgrel=1
+pkgdesc="{desc}"
+arch=('any')
+license=('MIT')
+package() {{ :; }}
+'''
+
+
+def test_own_pkgbuilds_go_in_the_iso_checked(project, releng, tmp_path):
+    from isoinstall.backend.catalog import load_catalog
+    from isobuilder.core.tomlwrite import save_project
+    recetas = tmp_path / "pkgbuilds"
+    for name, desc in (("miapp", 'Mi «app» de fotos'), ("python-milib", "Librería")):
+        (recetas / name).mkdir(parents=True)
+        (recetas / name / "PKGBUILD").write_text(MINI_PKGBUILD.format(name=name, desc=desc))
+    # Receta con dos paquetes: el segundo es un extra opcional (desmarcado).
+    (recetas / "miapp" / "PKGBUILD").write_text(
+        MINI_PKGBUILD.format(name="(miapp miapp-ia)", desc='Mi «app» de fotos')
+        .replace("package() { :; }", "")
+        + 'package_miapp() { :; }\npackage_miapp-ia() { pkgdesc="IA opcional"; }\n')
+    project.own_pkgbuilds = [str(recetas / "miapp"), str(recetas / "python-milib")]
+    save_project(project)
+    again = load_project(project.path)
+    assert again.own_pkgbuild_dirs() == [recetas / "miapp", recetas / "python-milib"]
+
+    progs = [p for d in again.own_pkgbuild_dirs() for p in localrepo.srcinfo(d)]
+    assert [(p.name, p.description, p.main) for p in progs] == [
+        ("miapp", 'Mi «app» de fotos', True), ("miapp-ia", "IA opcional", False),
+        ("python-milib", "Librería", True)]
+    programs = [p for p in progs if localrepo.is_program(p)]    # la librería no se elige
+    assert [p.name for p in programs] == ["miapp", "miapp-ia"]
+
+    # Se copia a work/ (makepkg reescribe el PKGBUILD) sin tocar el original.
+    copy = localrepo.prepare_own_pkg(tmp_path / "work", recetas / "miapp")
+    assert (copy / "PKGBUILD").read_text() == (recetas / "miapp/PKGBUILD").read_text()
+
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    prof = generate_profile(again, repo, releng=releng, catalog_src=again.catalog_path(),
+                            own_programs=programs)
+    cat = load_catalog(prof / "airootfs/etc/isoinstall/catalog.toml")
+    item = cat.item("miapp")
+    assert item.default and item.packages == ["miapp"] and item.description == 'Mi «app» de fotos'
+    assert not cat.item("miapp-ia").default                   # el extra, a elegir
+    assert "brave" in cat.defaults()                          # el resto del catálogo, igual
+
+
+def test_own_pkgbuild_missing_is_an_error(project, tmp_path):
+    project.own_pkgbuilds = [str(tmp_path / "no-existe")]
+    assert any("No hay PKGBUILD" in e for e in project.validate())

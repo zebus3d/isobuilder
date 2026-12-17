@@ -8,7 +8,10 @@ from __future__ import annotations
 import json
 import re
 import shutil
+import tomllib
 from pathlib import Path
+
+from isoinstall.backend.catalog import parse_catalog
 
 from .project import Project
 
@@ -25,7 +28,8 @@ EXEC_FILES = ["/usr/local/bin/isoinstall-launch"]
 
 
 def generate_profile(project: Project, repo_dir: Path, releng: Path = RELENG,
-                     catalog_src: Path | None = None, plasma_profile: bool = False) -> Path:
+                     catalog_src: Path | None = None, plasma_profile: bool = False,
+                     own_programs: list | None = None) -> Path:
     profile = project.work_dir / "profile"
     if profile.exists():
         shutil.rmtree(profile)
@@ -38,7 +42,7 @@ def generate_profile(project: Project, repo_dir: Path, releng: Path = RELENG,
 
     air = profile / "airootfs"
     _overlay_templates(air, project)
-    _installer_data(air, project, catalog_src, plasma_profile)
+    _installer_data(air, project, catalog_src, plasma_profile, own_programs or [])
     _zlogin(air / "root/.zlogin")
     # El repo local viaja dentro de la ISO para que pacstrap lo use al instalar.
     dest = air / "opt" / project.id / "repo"
@@ -114,7 +118,25 @@ def _overlay_templates(air: Path, p: Project) -> None:
     (air / "etc/vconsole.conf").write_text(f"KEYMAP={p.live_keymap}\nFONT=ter-v22n\n")
 
 
-def _installer_data(air: Path, p: Project, catalog_src: Path | None, plasma_profile: bool) -> None:
+def own_category(catalog_text: str, programs: list) -> str:
+    """Añade al catálogo «Mis programas» con los paquetes propios que no estén ya en él. El
+    principal de cada receta va marcado de serie; los extras de la misma receta (myprinter-ia),
+    desmarcados. Lo que ya aparece en el catálogo se respeta tal cual."""
+    listed = {pkg for item in parse_catalog(tomllib.loads(catalog_text)).items() for pkg in item.packages}
+    new = [p for p in programs if p.name not in listed]
+    if not new:
+        return catalog_text
+    q = json.dumps   # una cadena JSON es una cadena básica válida en TOML
+    out = [catalog_text.rstrip("\n"), "", "[[category]]", 'id = "own"', 'name = "Mis programas"']
+    for prog in new:
+        out += ["", "[[category.item]]", f"id = {q(prog.name)}", f"name = {q(prog.name)}",
+                f"description = {q(prog.description)}", f"packages = [{q(prog.name)}]",
+                f"default = {'true' if getattr(prog, 'main', True) else 'false'}"]
+    return "\n".join(out) + "\n"
+
+
+def _installer_data(air: Path, p: Project, catalog_src: Path | None, plasma_profile: bool,
+                    own_programs: list) -> None:
     etc = air / "etc/isoinstall"
     etc.mkdir(parents=True, exist_ok=True)
     defaults = dict(p.installer_defaults)
@@ -124,7 +146,7 @@ def _installer_data(air: Path, p: Project, catalog_src: Path | None, plasma_prof
                     "defaults": defaults, "theme": p.installer_theme}
     (etc / "project.json").write_text(json.dumps(project_json, indent=2, ensure_ascii=False))
     if catalog_src and catalog_src.is_file():
-        shutil.copy2(catalog_src, etc / "catalog.toml")
+        (etc / "catalog.toml").write_text(own_category(catalog_src.read_text(), own_programs))
     if plasma_profile:
         prof = etc / "profiles"
         prof.mkdir(exist_ok=True)

@@ -135,14 +135,14 @@ def build_aur(runner: Runner, plan: AurPlan, work: Path, helper: list[str]) -> l
     return built
 
 
-def _makepkg(runner: Runner, src: Path) -> list[Path]:
+def _makepkg(runner: Runner, src: Path, reuse: bool = True) -> list[Path]:
     env = {"PKGDEST": str(src / "pkgs"), "PACKAGER": "isobuilder"}
     if runner.dry_run:
         runner.run(["makepkg", "-f", "--nodeps", "--noconfirm", "--nocheck"], cwd=src, env=env)
         return []
     expected = [Path(p) for p in runner.run(["makepkg", "--packagelist"], cwd=src, env=env,
                                             capture=True).split()]
-    if expected and all(p.is_file() for p in expected):
+    if reuse and expected and all(p.is_file() for p in expected):
         runner.emit("line", f"{src.name}: ya compilado, se reutiliza")
         return expected
     # --nodeps: las dependencias de ejecución no hacen falta para empaquetar; las de
@@ -155,6 +155,51 @@ def _makepkg(runner: Runner, src: Path) -> list[Path]:
 def build_local_pkgbuild(runner: Runner, pkgdir: Path) -> list[Path]:
     """Compila un PKGBUILD propio (isoinstall, config de Plasma)."""
     return _makepkg(runner, pkgdir)
+
+
+@dataclass
+class OwnPackage:
+    name: str
+    description: str
+    main: bool = True       # en una receta con varios paquetes, solo el primero; los demás son extras
+
+
+# Lo que empieza así es una dependencia de otro programa, no algo que el usuario elija.
+LIBRARY_PREFIXES = ("python-", "lib", "perl-", "ruby-", "nodejs-", "rust-", "go-")
+
+
+def srcinfo(pkgdir: Path) -> list[OwnPackage]:
+    """Nombres y descripciones de un PKGBUILD (makepkg --printsrcinfo, sin compilar nada)."""
+    out = subprocess.run(["makepkg", "--printsrcinfo"], cwd=pkgdir, capture_output=True,
+                         text=True, check=True).stdout
+    desc, pkgs = "", []
+    for line in out.splitlines():
+        key, _, value = line.strip().partition(" = ")
+        if key == "pkgdesc" and not pkgs:
+            desc = value
+        elif key == "pkgname":
+            pkgs.append(OwnPackage(value, desc, main=not pkgs))
+        elif key == "pkgdesc" and pkgs:
+            pkgs[-1].description = value
+    return pkgs
+
+
+def prepare_own_pkg(work: Path, src: Path) -> Path:
+    """Copia el PKGBUILD a work/own/<carpeta>: makepkg reescribe pkgver y deja sus fuentes al
+    lado, y así la carpeta original no se toca. Las fuentes clonadas se reutilizan entre builds."""
+    dest = work / "own" / src.name
+    ignore = shutil.ignore_patterns("src", "pkg", "*.pkg.tar.*", ".git")
+    shutil.copytree(src, dest, dirs_exist_ok=True, ignore=ignore)
+    return dest
+
+
+def build_own_pkgbuild(runner: Runner, pkgdir: Path) -> list[Path]:
+    """Siempre se recompila: un PKGBUILD de git no sabe si hay commits nuevos hasta construirlo."""
+    return _makepkg(runner, pkgdir, reuse=False)
+
+
+def is_program(pkg: OwnPackage) -> bool:
+    return not pkg.name.startswith(LIBRARY_PREFIXES)
 
 
 def make_repo(runner: Runner, repo_dir: Path, repo_name: str, packages: list[Path]) -> Path:

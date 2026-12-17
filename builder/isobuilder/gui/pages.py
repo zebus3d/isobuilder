@@ -13,7 +13,8 @@ from pathlib import Path
 
 from PySide6.QtCore import QObject, Qt, QUrl, Signal
 from PySide6.QtGui import QDesktopServices, QGuiApplication
-from PySide6.QtWidgets import (QApplication, QCheckBox, QDialog, QDialogButtonBox, QFormLayout,
+from PySide6.QtWidgets import (QApplication, QCheckBox, QDialog, QDialogButtonBox, QFileDialog,
+                               QFormLayout,
                                QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem,
                                QMessageBox, QPlainTextEdit, QProgressBar, QScrollArea, QTreeWidget,
                                QTreeWidgetItem, QVBoxLayout, QWidget)
@@ -1034,7 +1035,8 @@ class PackagesPage(Page):
     TITLE = "Avanzado"
     NAV = "Avanzado"
     HELP_TITLE = "Normalmente no hace falta tocar nada aquí"
-    HELP = ("Paquetes extra que se compilan de AUR y herramientas para la ISO en sí. Lo que elige "
+    HELP = ("Tus propios programas, paquetes extra que se compilan de AUR y herramientas para la "
+            "ISO en sí. Lo que elige "
             "el usuario al instalar está en «Programas». Si añades algo de AUR, se instala también "
             "yay para poder actualizarlo.")
 
@@ -1046,6 +1048,31 @@ class PackagesPage(Page):
                                "Solo se instala en los ordenadores que tengan esas gráficas.\n"
                                "Sin esto, esas gráficas usarán el driver libre (más lento).")
         self.body.addWidget(self.nvidia)
+
+        self.body.addWidget(label("Tus propios programas", "Section"))
+        self.body.addWidget(label(
+            "Carpetas con un PKGBUILD (la receta de paquete de Arch). Se compilan al crear la ISO, "
+            "van dentro y salen marcados de serie en «Mis programas». Elige una carpeta con varias "
+            "recetas dentro y se añaden todas.", "Help"))
+        self.own = QListWidget()
+        self.own.setSelectionMode(QListWidget.ExtendedSelection)
+        self.own.setToolTip("Cada línea es una carpeta con un PKGBUILD.\n"
+                            "Se compila con makepkg al crear la ISO, sin tocar la carpeta original.")
+        self.own.setMinimumHeight(140)
+        self.body.addWidget(self.own)
+        row = QHBoxLayout()
+        row.addWidget(button("Añadir carpeta…",
+                             "Elige la carpeta de un PKGBUILD, o una que tenga varias\n"
+                             "(por ejemplo ~/github/pkgbuilds) para añadirlas todas.",
+                             slot=self._add_own))
+        row.addWidget(button("Quitar", "Quita de la ISO las carpetas seleccionadas\n"
+                             "(no borra nada del disco).", slot=self._remove_own))
+        row.addStretch(1)
+        self.body.addLayout(row)
+        self.own_error = label("", "Error")
+        self.own_error.hide()
+        self.body.addWidget(self.own_error)
+
         self.body.addWidget(label("Paquetes extra de AUR", "Section"))
         self.aur = ListEditor("nombre-del-paquete …", "Paquetes de AUR que se compilan y van dentro de la ISO.",
                               valid)
@@ -1058,13 +1085,44 @@ class PackagesPage(Page):
         self.body.addWidget(self.live)
         self.body.addStretch(1)
 
+    def own_dirs(self) -> list[str]:
+        return [self.own.item(i).text() for i in range(self.own.count())]
+
+    def add_own_folder(self, folder: Path) -> list[str]:
+        """Añade la carpeta si tiene PKGBUILD, o cada subcarpeta que lo tenga. Devuelve lo añadido."""
+        found = [folder] if (folder / "PKGBUILD").is_file() else sorted(
+            d for d in folder.iterdir() if (d / "PKGBUILD").is_file())
+        home = str(Path.home())
+        names = [("~" + str(d)[len(home):]) if str(d).startswith(home + "/") else str(d) for d in found]
+        new = [n for n in names if n not in self.own_dirs()]
+        self.own.addItems(new)
+        if found:
+            self.own_error.hide()
+        else:
+            self.own_error.setText(f"En {folder} no hay ningún PKGBUILD (ni en sus subcarpetas).")
+            self.own_error.show()
+        return new
+
+    def _add_own(self) -> None:
+        folder = QFileDialog.getExistingDirectory(self, "Carpeta con tus PKGBUILD", str(Path.home()))
+        if folder:
+            self.add_own_folder(Path(folder))
+
+    def _remove_own(self) -> None:
+        for item in self.own.selectedItems():
+            self.own.takeItem(self.own.row(item))
+
     def load(self, p: Project) -> None:
         super().load(p)
+        self.own.clear()
+        self.own.addItems(p.own_pkgbuilds)
+        self.own_error.hide()
         self.aur.set_values(p.aur_packages)
         self.live.set_values(p.live_packages)
         self.nvidia.setChecked(p.nvidia_legacy)
 
     def store(self, p: Project) -> None:
+        p.own_pkgbuilds = self.own_dirs()
         p.aur_packages = self.aur.values()
         p.live_packages = self.live.values()
         p.nvidia_legacy = self.nvidia.isChecked()

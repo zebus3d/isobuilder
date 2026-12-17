@@ -54,6 +54,7 @@ class Project:
 
     catalog_file: str = ""                  # relativo al proyecto; vacío = el de ejemplo
     post_install_scripts: list[str] = field(default_factory=list)
+    own_pkgbuilds: list[str] = field(default_factory=list)   # carpetas con un PKGBUILD propio
     services_live: list[str] = field(default_factory=list)
 
     # --- rutas derivadas -----------------------------------------------------------------------
@@ -85,6 +86,9 @@ class Project:
     def catalog_path(self) -> Path | None:
         return (self.root / self.catalog_file) if self.catalog_file else None
 
+    def own_pkgbuild_dirs(self) -> list[Path]:
+        return [(self.root / Path(d).expanduser()).resolve() for d in self.own_pkgbuilds]
+
     def script_paths(self) -> list[Path]:
         return [self.root / s for s in self.post_install_scripts]
 
@@ -100,6 +104,9 @@ class Project:
         cat = self.catalog_path()
         if cat and not cat.is_file():
             errors.append(f"No existe el catálogo {cat}")
+        for d in self.own_pkgbuild_dirs():
+            if not (d / "PKGBUILD").is_file():
+                errors.append(f"No hay PKGBUILD en {d}")
         for s in self.script_paths():
             if not s.is_file():
                 errors.append(f"No existe el script {s}")
@@ -137,6 +144,7 @@ def load_project(path: str | Path) -> Project:
         plasma_profile_name=plasma.get("profile_name", ""),
         catalog_file=data.get("catalog", {}).get("file", ""),
         post_install_scripts=list(data.get("post_install", {}).get("scripts", [])),
+        own_pkgbuilds=list(data.get("own", {}).get("pkgbuilds", [])),
     )
     errors = p.validate()
     if errors:
@@ -184,4 +192,7 @@ file = "catalog.toml"       # el software que el usuario elige al instalar
 
 [post_install]
 scripts = []                # scripts bash que se ejecutan dentro del sistema instalado
+
+[own]
+pkgbuilds = []              # carpetas con un PKGBUILD tuyo: se compilan, van en la ISO y salen marcados
 '''

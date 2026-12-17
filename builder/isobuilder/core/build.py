@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import os
 import shutil
+import subprocess
 import sys
 from dataclasses import dataclass
 from pathlib import Path
@@ -106,6 +107,14 @@ def build(project: Project, on_event: Callable | None = None, opts: BuildOptions
         else:
             r.emit("line", "aviso: no hay Plasma capturado; ejecuta «isobuilder capture-plasma». "
                            "Se usará el Plasma de serie.")
+    own_programs: list[localrepo.OwnPackage] = []
+    for src in project.own_pkgbuild_dirs():
+        r.emit("line", f"Programa propio: {src}")
+        try:
+            own_programs += [p for p in localrepo.srcinfo(src) if localrepo.is_program(p)]
+        except (OSError, subprocess.CalledProcessError) as exc:
+            raise BuildError(f"El PKGBUILD de {src} tiene un error: {exc}") from exc
+        packages += localrepo.build_own_pkgbuild(r, localrepo.prepare_own_pkg(work, src))
 
     step(3)
     repo_dir = work / "repo"
@@ -114,7 +123,7 @@ def build(project: Project, on_event: Callable | None = None, opts: BuildOptions
     step(4)
     if RELENG.is_dir():
         profile = generate_profile(project, repo_dir, catalog_src=project.catalog_path() or DEFAULT_CATALOG,
-                                   plasma_profile=plasma_profile)
+                                   plasma_profile=plasma_profile, own_programs=own_programs)
         r.emit("line", f"Perfil generado en {profile}")
     else:
         r.emit("line", "aviso: sin archiso no se puede generar el perfil")
