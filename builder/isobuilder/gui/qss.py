@@ -18,6 +18,8 @@ CHECK_FILL = "#1f7fc4"         # casilla marcada: palomita blanca a 4.29:1, casi
 DANGER = "#f7768e"
 SUCCESS = "#9ece6a"
 WARN = "#e0af68"
+SCROLL_HANDLE = "#6b6b6b"      # 3.27:1 sobre BG (medido): se ve sin gritar, como en Breeze oscuro
+SCROLL_TRACK = "#262626"       # la pista solo asoma con el ratón encima
 
 
 def build_qss() -> str:
@@ -113,4 +115,20 @@ QListWidget#Steps::item {{ padding: 4px; }}
 QProgressBar {{ background: {SURFACE}; border: 1px solid {BORDER}; border-radius: 6px;
                 text-align: center; height: 18px; }}
 QProgressBar::chunk {{ background: {PRIMARY}; border-radius: 5px; }}
+
+/* Barras de scroll como las de Breeze (Plasma): sin flechas, pista discreta y una barra
+   redondeada y fina que engorda y se pone azul con el ratón encima. */
+QScrollBar:vertical {{ background: transparent; width: 12px; margin: 0; border: none; }}
+QScrollBar:horizontal {{ background: transparent; height: 12px; margin: 0; border: none; }}
+QScrollBar:vertical:hover, QScrollBar:horizontal:hover {{ background: {SCROLL_TRACK}; border-radius: 6px; }}
+QScrollBar::handle:vertical {{ background: {SCROLL_HANDLE}; border-radius: 3px; min-height: 36px;
+                               margin: 2px 3px; }}
+QScrollBar::handle:horizontal {{ background: {SCROLL_HANDLE}; border-radius: 3px; min-width: 36px;
+                                 margin: 3px 2px; }}
+QScrollBar::handle:vertical:hover {{ background: {PRIMARY}; border-radius: 4px; margin: 2px 2px; }}
+QScrollBar::handle:horizontal:hover {{ background: {PRIMARY}; border-radius: 4px; margin: 2px 2px; }}
+QScrollBar::handle:pressed {{ background: {PRIMARY_HOVER}; }}
+QScrollBar::add-line, QScrollBar::sub-line {{ width: 0; height: 0; border: none; background: none; }}
+QScrollBar::add-page, QScrollBar::sub-page {{ background: none; }}
+QAbstractScrollArea::corner {{ background: transparent; border: none; }}
 """

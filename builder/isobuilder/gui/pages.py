@@ -573,7 +573,6 @@ class PlasmaPage(Page):
             report = capture_plasma(Path.home(), self.project.plasma_dir, self.project.id)
         finally:
             QApplication.restoreOverrideCursor()
-        self.enabled.setChecked(True)
         self._show_existing(report.summary())
         if self.go_to:
             self.go_to(None)       # refresca las marcas de la barra lateral

@@ -52,6 +52,9 @@ def cmd_capture(args) -> int:
     project = load_project(args.project)
     report = capture_plasma(Path(args.home), project.plasma_dir, project.id)
     print(f"Capturado en {project.plasma_dir}\n{report.summary()}")
+    if not project.plasma_capture:
+        print(f"{DIM}Para ofrecerlo en el instalador, pon «capture = true» en [plasma] de "
+              f"{args.project}.{RESET}")
     if report.skipped:
         print(f"{DIM}Omitidos por seguridad: {', '.join(report.skipped[:10])}{RESET}")
     return 0

@@ -53,7 +53,7 @@ class Project:
     aur_packages: list[str] = field(default_factory=list)
     nvidia_legacy: bool = True              # compilar las ramas 580xx/470xx para GPUs antiguas
 
-    plasma_capture: bool = True
+    plasma_capture: bool = False
     plasma_profile_name: str = ""
 
     catalog_file: str = ""                  # relativo al proyecto; vacío = el de ejemplo
@@ -145,7 +145,7 @@ def load_project(path: str | Path) -> Project:
         installer_theme=dict(inst.get("theme", {})),
         aur_packages=list(aur.get("packages", [])),
         nvidia_legacy=bool(aur.get("nvidia_legacy", True)),
-        plasma_capture=bool(plasma.get("capture", True)),
+        plasma_capture=bool(plasma.get("capture", False)),
         plasma_profile_name=plasma.get("profile_name", ""),
         catalog_file=data.get("catalog", {}).get("file", ""),
         post_install_scripts=list(data.get("post_install", {}).get("scripts", [])),
@@ -189,7 +189,7 @@ packages = []               # extras de AUR (solo si hace falta); yay se añade 
 nvidia_legacy = true        # incluir drivers NVIDIA 580xx y 470xx para gráficas antiguas
 
 [plasma]
-capture = true              # usar lo capturado con: isobuilder capture-plasma {file}
+capture = false             # true: ofrecer lo capturado con: isobuilder capture-plasma {file}
 profile_name = "{name} Plasma"
 
 [catalog]
