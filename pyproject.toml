@@ -25,7 +25,7 @@ where = ["builder", "installer"]
 
 [tool.setuptools.package-data]
 isoinstall = ["*.tcss", "*.toml", "profiles/*.toml", "i18n/*.toml"]
-isobuilder = ["templates/**/*"]
+isobuilder = ["templates/**/*", "templates/**/.*", "gui/assets/*.svg"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

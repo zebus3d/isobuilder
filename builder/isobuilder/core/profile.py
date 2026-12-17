@@ -24,24 +24,44 @@ LIVE_PACKAGES = [
     "mesa", "ttf-jetbrains-mono-nerd", "noto-fonts", "noto-fonts-emoji", "terminus-font",
     "xfsprogs", "pciutils", "dosfstools", "e2fsprogs", "ntfs-3g", "exfatprogs",
 ]
+# Modo «live con escritorio»: lo justo para Plasma, Dolphin con «Abrir como administrador»
+# (renombrar /home/<usuario> del disco antes de reinstalar) y GParted para particionar a mano.
+LIVE_DESKTOP_PACKAGES = [
+    "plasma-desktop", "kscreen", "breeze", "breeze-gtk", "polkit-kde-agent", "xdg-desktop-portal-kde",
+    "xdg-user-dirs", "dolphin", "kio-admin", "konsole", "kate", "ark", "sudo",
+    "gparted", "xorg-xhost",       # gparted se abre como root por pkexec; en Wayland necesita xhost
+]
 EXEC_FILES = ["/usr/local/bin/isoinstall-launch"]
+DESKTOP_EXEC_FILES = ["/usr/local/bin/isoinstall-getty", "/usr/local/bin/isoinstall-session",
+                      "/usr/local/bin/isoinstall-window"]
+DESKTOP_PARAM = "isoinstall.mode=desktop"     # lo lee isoinstall-getty
+LIVE_USER, LIVE_UID = "live", 1000
 
 
 def generate_profile(project: Project, repo_dir: Path, releng: Path = RELENG,
                      catalog_src: Path | None = None, plasma_profile: bool = False,
-                     own_programs: list | None = None) -> Path:
+                     own_programs: list | None = None, fast_compression: bool = False) -> Path:
     profile = project.work_dir / "profile"
     if profile.exists():
         shutil.rmtree(profile)
     shutil.copytree(releng, profile, symlinks=True)
 
-    _profiledef(profile / "profiledef.sh", project)
+    desktop = project.live_desktop
+    _profiledef(profile / "profiledef.sh", project, desktop, fast_compression)
     _boot_menus(profile, project.name)
-    _packages(profile / "packages.x86_64", project)
+    if desktop:
+        _desktop_boot_entries(profile, project.name)
+    extra = (LIVE_DESKTOP_PACKAGES + ([f"{project.id}-plasma-config"] if plasma_profile else [])
+             if desktop else [])
+    _packages(profile / "packages.x86_64", project, extra)
     _pacman_conf(profile, project, repo_dir)
 
     air = profile / "airootfs"
-    _overlay_templates(air, project)
+    _overlay_templates(air, project, "airootfs")
+    if desktop:
+        _overlay_templates(air, project, "live-desktop")
+        _live_user(air)
+        _live_locale(air, project.installer_defaults.get("locale", ""))
     _installer_data(air, project, catalog_src, plasma_profile, own_programs or [])
     _zlogin(air / "root/.zlogin")
     # El repo local viaja dentro de la ISO para que pacstrap lo use al instalar.
@@ -57,14 +77,30 @@ def _sub_var(text: str, var: str, value: str) -> str:
     return new if n else text + f'\n{var}="{quoted}"\n'
 
 
-def _profiledef(path: Path, p: Project) -> None:
+# Compresión del sistema live (medido con mksquashfs en 16 núcleos, sobre /usr/bin, qt6, python y
+# locale, 3.6 GB): xz 140 s → 878 MB; zstd-3 4 s → 1150 MB. Sobre paquetes ya comprimidos (el repo
+# local, firmware) apenas cambia el tamaño: xz 103 s, zstd-3 2.5 s. xz para publicar, zstd para probar.
+FAST_SQUASHFS = "airootfs_image_tool_options=('-comp' 'zstd' '-Xcompression-level' '3' '-b' '1M')"
+
+
+def _profiledef(path: Path, p: Project, desktop: bool = False, fast: bool = False) -> None:
     text = path.read_text()
     text = _sub_var(text, "iso_name", p.id)
     text = _sub_var(text, "iso_label", p.iso_label)
     text = _sub_var(text, "iso_publisher", p.publisher or p.name)
     text = _sub_var(text, "iso_application", f"{p.name} live / instalador")
     text = _sub_var(text, "iso_version", p.iso_version)
-    extra = "".join(f'  ["{f}"]="0:0:755"\n' for f in EXEC_FILES)
+    if fast:
+        text, n = re.subn(r"^airootfs_image_tool_options=\(.*?\)$", lambda _m: FAST_SQUASHFS, text,
+                          flags=re.M)
+        if not n:
+            text += "\n" + FAST_SQUASHFS + "\n"
+    perms = {f: "0:0:755" for f in EXEC_FILES}
+    if desktop:
+        perms |= {f: "0:0:755" for f in DESKTOP_EXEC_FILES}
+        perms |= {"/etc/gshadow": "0:0:400", "/etc/sudoers.d": "0:0:750",
+                  "/etc/sudoers.d/10-live": "0:0:440"}
+    extra = "".join(f'  ["{f}"]="{mode}"\n' for f, mode in perms.items())
     text, n = re.subn(r"^file_permissions=\(\n", lambda m: m.group(0) + extra, text, flags=re.M)
     if not n:
         text += "\nfile_permissions+=(\n" + extra + ")\n"
@@ -72,7 +108,8 @@ def _profiledef(path: Path, p: Project) -> None:
 
 
 def _boot_menus(profile: Path, name: str) -> None:
-    replacements = [("Arch Linux install medium", f"{name} live / instalador"),
+    replacements = [("Boot the Arch Linux install medium", f"Boot the {name} installer"),
+                    ("Arch Linux install medium", f"Instalar {name}"),
                     ("Arch Linux live medium", f"{name} live"),
                     ("install Arch Linux", f"install {name}"),
                     ("MENU TITLE Arch Linux", f"MENU TITLE {name}")]
@@ -85,10 +122,57 @@ def _boot_menus(profile: Path, name: str) -> None:
                 f.write_text(text)
 
 
-def _packages(path: Path, p: Project) -> None:
+def _desktop_boot_entries(profile: Path, name: str) -> None:
+    """Copia la entrada principal (ya renombrada por _boot_menus) como «live (escritorio)»,
+    justo debajo y con DESKTOP_PARAM, en los tres cargadores: systemd-boot (UEFI), GRUB y syslinux."""
+    install, live = f"Instalar {name}", f"{name} live con escritorio"
+    entry = profile / "efiboot/loader/entries/01-archiso-linux.conf"
+    if entry.is_file():
+        lines = []
+        for ln in entry.read_text().splitlines():
+            if ln.startswith("title"):
+                ln = ln.replace(install, live)
+            elif ln.startswith("sort-key"):
+                ln = "sort-key 01b"                      # entre la 01 y la 02
+            elif ln.startswith("options"):
+                ln += " " + DESKTOP_PARAM
+            lines.append(ln)
+        if not any(ln.startswith("sort-key") for ln in lines):
+            lines.insert(1, "sort-key 01b")
+        (entry.parent / "01b-isobuilder-desktop.conf").write_text("\n".join(lines) + "\n")
+
+    block_re = re.compile(r'^menuentry "' + re.escape(install) + r' \(.*?--id \'archlinux\' \{\n.*?^\}\n',
+                          re.M | re.S)
+    for cfg in ("grub/grub.cfg", "grub/loopback.cfg"):
+        f = profile / cfg
+        if not f.is_file():
+            continue
+        text = f.read_text()
+        m = block_re.search(text)
+        if not m:
+            continue
+        copy = m.group(0).replace(install, live, 1).replace("--id 'archlinux'", "--id 'archlinux-desktop'")
+        copy = copy.replace("%KERNEL_PARAMS%", f"{DESKTOP_PARAM} %KERNEL_PARAMS%")
+        f.write_text(text[:m.end()] + "\n" + copy + text[m.end():])
+
+    f = profile / "syslinux/archiso_sys-linux.cfg"
+    if f.is_file():
+        text = f.read_text()
+        m = re.search(r"^LABEL arch\n.*?(?=\n\n|\Z)", text, re.M | re.S)
+        if m:
+            copy = m.group(0).replace("LABEL arch\n", "LABEL archdesktop\n", 1).replace(install, live)
+            copy = re.sub(r"^(APPEND .*?)%KERNEL_PARAMS%", rf"\1{DESKTOP_PARAM} %KERNEL_PARAMS%",
+                          copy, flags=re.M)
+            copy = re.sub(r"TEXT HELP\n.*?ENDTEXT", "TEXT HELP\nEscritorio Plasma con el instalador en una "
+                          "ventana: monta discos, usa GParted\no renombra carpetas antes de instalar.\nENDTEXT",
+                          copy, flags=re.S)
+            f.write_text(text[:m.end()] + "\n\n" + copy + text[m.end():])
+
+
+def _packages(path: Path, p: Project, extra: list[str] | None = None) -> None:
     current = [ln.strip() for ln in path.read_text().splitlines()]
     wanted = list(dict.fromkeys([ln for ln in current if ln and not ln.startswith("#")]
-                                + LIVE_PACKAGES + p.live_packages))
+                                + LIVE_PACKAGES + (extra or []) + p.live_packages))
     path.write_text("\n".join(wanted) + "\n")
 
 
@@ -106,8 +190,8 @@ def _pacman_conf(profile: Path, p: Project, repo_dir: Path) -> None:
     live.write_text(base + repo_section(p.id, f"file:///opt/{p.id}/repo"))
 
 
-def _overlay_templates(air: Path, p: Project) -> None:
-    src = TEMPLATES / "airootfs"
+def _overlay_templates(air: Path, p: Project, which: str) -> None:
+    src = TEMPLATES / which
     for f in src.rglob("*"):
         if f.is_file():
             dest = air / f.relative_to(src)
@@ -115,7 +199,54 @@ def _overlay_templates(air: Path, p: Project) -> None:
             text = f.read_text().replace("@DISTRO_NAME@", p.name).replace("@DISTRO_ID@", p.id) \
                 .replace("@XKB_LAYOUT@", p.live_xkb_layout).replace("@KEYMAP@", p.live_keymap)
             dest.write_text(text)
-    (air / "etc/vconsole.conf").write_text(f"KEYMAP={p.live_keymap}\nFONT=ter-v22n\n")
+    if which == "airootfs":
+        (air / "etc/vconsole.conf").write_text(f"KEYMAP={p.live_keymap}\nFONT=ter-v22n\n")
+
+
+def _live_user(air: Path) -> None:
+    """El usuario «live» sin contraseña (como en el ArchWiki de archiso: passwd, shadow, group y
+    gshadow en airootfs; mkarchiso le copia /etc/skel y le da su home). Los grupos del sistema
+    que falten los crea systemd-sysusers."""
+    etc = air / "etc"
+    u, uid = LIVE_USER, LIVE_UID
+    lines = {"passwd": f"{u}:x:{uid}:{uid}:Live:/home/{u}:/usr/bin/zsh",
+             "shadow": f"{u}::14871::::::",
+             "group": f"{u}:x:{uid}:",
+             "gshadow": f"{u}:!*::"}
+    base = {"passwd": "root:x:0:0:root:/root:/usr/bin/zsh", "shadow": "root::14871::::::",
+            "group": "root:x:0:root", "gshadow": "root:!*::root"}
+    for name, line in lines.items():
+        f = etc / name
+        current = f.read_text().rstrip("\n").splitlines() if f.exists() else [base[name]]
+        current = [ln for ln in current if not ln.startswith(f"{u}:")]
+        f.write_text("\n".join(current + [line]) + "\n")
+
+
+LOCALE_HOOK = """# remove from airootfs!
+[Trigger]
+Operation = Install
+Operation = Upgrade
+Type = Package
+Target = glibc
+
+[Action]
+Description = Generando el idioma del entorno live...
+When = PostTransaction
+Depends = glibc
+Exec = /usr/bin/locale-gen
+"""
+
+
+def _live_locale(air: Path, locale: str) -> None:
+    """El escritorio live en el idioma de la distro. glibc solo trae C.UTF-8: el idioma se
+    genera con un hook de pacman durante el pacstrap de mkarchiso (releng los borra después)."""
+    if not re.fullmatch(r"[A-Za-z_@.0-9-]+", locale or "") or locale.startswith("C."):
+        return
+    (air / "etc/locale.gen").write_text(f"{locale} UTF-8\n")
+    (air / "etc/locale.conf").write_text(f"LANG={locale}\n")
+    hook = air / "etc/pacman.d/hooks/40-isobuilder-locale-gen.hook"
+    hook.parent.mkdir(parents=True, exist_ok=True)
+    hook.write_text(LOCALE_HOOK)
 
 
 def own_category(catalog_text: str, programs: list, distro_name: str = "") -> str:

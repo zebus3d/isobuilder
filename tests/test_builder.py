@@ -7,7 +7,7 @@ from isobuilder.core import localrepo
 from isobuilder.core.build import aur_wanted
 from isobuilder.core.localrepo import AurPackage, resolve_aur
 from isobuilder.core.plasma import capture_plasma
-from isobuilder.core.profile import generate_profile
+from isobuilder.core.profile import RELENG, generate_profile
 from isobuilder.core.project import ProjectError, load_project
 from isobuilder.core.runner import BuildError
 
@@ -89,7 +89,7 @@ def test_generate_profile(project, releng, tmp_path):
     assert 'XKB_DEFAULT_LAYOUT="es"' in launch and "@" not in launch.replace("$@", "")
     zlogin = (air / "root/.zlogin").read_text()
     assert zlogin.startswith("~/.automated_script.sh") and "isoinstall-launch" in zlogin
-    assert "Mi Distro live / instalador" in (prof / "efiboot/loader/entries/01-archiso-linux.conf").read_text()
+    assert "Instalar Mi Distro" in (prof / "efiboot/loader/entries/01-archiso-linux.conf").read_text()
     assert "MENU TITLE Mi Distro" in (prof / "syslinux/archiso_head.cfg").read_text()
     assert (releng / "profiledef.sh").read_text() == PROFILEDEF  # el original, intacto
 
@@ -98,6 +98,67 @@ def test_profile_without_plasma_falls_back(project, releng, tmp_path):
     prof = generate_profile(project, tmp_path / "norepo", releng=releng, plasma_profile=False)
     data = json.loads((prof / "airootfs/etc/isoinstall/project.json").read_text())
     assert data["defaults"]["desktop"] == "plasma"
+
+
+def test_live_desktop_mode(project, releng, tmp_path):
+    """Por defecto la ISO lleva también el modo live con Plasma (usuario «live», instalador en
+    una ventana); la entrada de arranque normal sigue entrando como root a pantalla completa."""
+    project.installer_defaults["locale"] = "es_ES.UTF-8"
+    prof = generate_profile(project, tmp_path / "norepo", releng=releng, plasma_profile=True)
+    air = prof / "airootfs"
+    pkgs = (prof / "packages.x86_64").read_text().split()
+    assert {"plasma-desktop", "dolphin", "kio-admin", "proj-plasma-config"} <= set(pkgs)
+    assert "live:x:1000:1000:Live:/home/live:/usr/bin/zsh" in (air / "etc/passwd").read_text()
+    assert (air / "etc/group").read_text().splitlines()[0] == "root:x:0:root"
+    assert "isoinstall-getty" in (air / "etc/systemd/system/getty@tty1.service.d/autologin.conf").read_text()
+    getty = (air / "usr/local/bin/isoinstall-getty").read_text()
+    assert "user=root" in getty and "isoinstall.mode=desktop" in getty and "user=live" in getty
+    assert "isoinstall-launch" in (air / "root/.zlogin").read_text()
+    assert {"gparted", "xorg-xhost"} <= set(pkgs)
+    assert "NOPASSWD" in (air / "etc/sudoers.d/10-live").read_text()
+    pdef = (prof / "profiledef.sh").read_text()
+    assert '["/etc/sudoers.d/10-live"]="0:0:440"' in pdef
+    assert '["/usr/local/bin/isoinstall-window"]="0:0:755"' in pdef
+    window = (air / "usr/local/bin/isoinstall-window").read_text()
+    assert "Instalar Mi Distro" in window and "@DISTRO" not in window
+    assert "isoinstall-session" in (air / "home/live/.zlogin").read_text()
+    assert (air / "etc/locale.gen").read_text() == "es_ES.UTF-8 UTF-8\n"
+    assert "remove from airootfs" in (air / "etc/pacman.d/hooks/40-isobuilder-locale-gen.hook").read_text()
+    assert (air / "etc/xdg/kitty/kitty.conf").is_file()
+
+
+def test_without_live_desktop(project, releng, tmp_path):
+    """desktop = false: solo el instalador a pantalla completa, como antes."""
+    project.live_desktop = False
+    prof = generate_profile(project, tmp_path / "norepo", releng=releng, plasma_profile=True)
+    air = prof / "airootfs"
+    assert "plasma-desktop" not in (prof / "packages.x86_64").read_text().split()
+    assert not (air / "home/live").exists() and not (air / "etc/sudoers.d").exists()
+    assert not (prof / "efiboot/loader/entries/01b-isobuilder-desktop.conf").exists()
+
+
+@pytest.mark.skipif(not RELENG.is_dir(), reason="sin archiso instalado")
+def test_fast_compression_on_real_releng(project, tmp_path):
+    """--fast cambia la compresión del squashfs de xz a zstd; sin él, la de releng (xz)."""
+    normal = (generate_profile(project, tmp_path / "norepo") / "profiledef.sh").read_text()
+    assert "'-comp' 'xz'" in normal
+    fast = (generate_profile(project, tmp_path / "norepo", fast_compression=True)
+            / "profiledef.sh").read_text()
+    assert "'-comp' 'zstd'" in fast and "'-comp' 'xz'" not in fast
+    assert fast.count("airootfs_image_tool_options=") == 1
+
+
+@pytest.mark.skipif(not RELENG.is_dir(), reason="sin archiso instalado")
+def test_desktop_boot_entries_on_real_releng(project, tmp_path):
+    """Contra el releng de verdad: la entrada «live con escritorio» va debajo de la principal,
+    con el parámetro que lee isoinstall-getty, en UEFI, GRUB y BIOS."""
+    prof = generate_profile(project, tmp_path / "norepo")
+    uefi = (prof / "efiboot/loader/entries/01b-isobuilder-desktop.conf").read_text()
+    assert "Mi Distro live con escritorio" in uefi and "isoinstall.mode=desktop" in uefi
+    for cfg in ("grub/grub.cfg", "grub/loopback.cfg", "syslinux/archiso_sys-linux.cfg"):
+        text = (prof / cfg).read_text()
+        assert text.index("Instalar Mi Distro") < text.index("Mi Distro live con escritorio"), cfg
+        assert text.count("isoinstall.mode=desktop") == 1, cfg
 
 
 def fake_info(db):

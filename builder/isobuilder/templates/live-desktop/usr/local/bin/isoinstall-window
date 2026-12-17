@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+# El instalador de @DISTRO_NAME@ en una ventana de kitty en mitad del escritorio live.
+# Corre como root (sudo sin contraseña); el escritorio sigue a mano para montar discos,
+# renombrar carpetas o mirar algo en Dolphin antes de instalar.
+
+# Ya abierto: no se abre otro (el particionado y pacman no admiten dos a la vez).
+pgrep -x isoinstall >/dev/null && exit 0
+
+marker=/tmp/isoinstall.ui-started      # lo crea el instalador al arrancar
+run=(sudo env COLORTERM=truecolor "LANG=${LANG:-C.UTF-8}" isoinstall)
+sudo rm -f "$marker"
+kitty --class isoinstall --title "Instalar @DISTRO_NAME@" -o hide_window_decorations=no \
+    -o font_size=11 -o remember_window_size=no -o initial_window_width=112c \
+    -o initial_window_height=34c "${run[@]}" 2>>/tmp/isoinstall-window.log
+[[ -e $marker ]] && exit 0
+# kitty no pudo abrir (necesita OpenGL 3.3): konsole.
+exec konsole --separate --hide-menubar -p TerminalColumns=112 -p TerminalRows=34 -e "${run[@]}"

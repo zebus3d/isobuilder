@@ -147,6 +147,14 @@ class ProjectPage(Page):
         form.addRow(_field("Teclado"), self.xkb)
         form.addRow(_field("Zona horaria"), self.timezone)
         form.addRow(_field("Escritorio"), self.desktop)
+        self.live_desktop = QCheckBox("Modo live con escritorio Plasma")
+        self.live_desktop.setToolTip(
+            "Añade al menú de arranque de la ISO «live con escritorio»: Plasma con el instalador\n"
+            "en una ventana. Sirve para, antes de instalar, montar tu disco en Dolphin, usar GParted\n"
+            "o renombrar tu carpeta personal para reinstalar con el mismo usuario sin heredar su configuración.\n"
+            "La entrada de siempre (el instalador a pantalla completa) sigue siendo la primera.\n"
+            "La ISO ocupa varios cientos de MB más.")
+        form.addRow(_field("Al arrancar la ISO"), self.live_desktop)
         self.body.addLayout(form)
         row = QHBoxLayout()
         row.addWidget(button("Usar los de este ordenador",
@@ -225,6 +233,7 @@ class ProjectPage(Page):
         for pid, prof in load_profiles().items():
             self.desktop.addItem(prof.name, pid)
         set_combo(self.desktop, d.get("desktop", "plasma").replace("{id}", p.id))
+        self.live_desktop.setChecked(p.live_desktop)
         set_combo(self.shell, d.get("shell", "bash"))
         set_combo(self.kernel, d.get("kernel", "linux"))
         self.color.setText(p.installer_theme.get("primary", "#7aa2f7"))
@@ -236,6 +245,7 @@ class ProjectPage(Page):
         p.version, p.publisher = self.version.text().strip(), self.publisher.text().strip()
         xkb, keymap = combo_value(self.xkb), combo_value(self.keymap)
         p.live_xkb_layout, p.live_keymap = xkb, keymap
+        p.live_desktop = self.live_desktop.isChecked()
         desktop = combo_value(self.desktop) or "plasma"
         if desktop == f"{old_id}-plasma":
             desktop = f"{p.id}-plasma"
@@ -674,7 +684,12 @@ class BuildPage(Page):
         self.skip_aur.setToolTip("Útil para una primera prueba rápida: no compila nada de AUR.")
         self.dry_btn = button("Simular sin crear nada", "Enseña los pasos y comandos en «Detalles técnicos»\n"
                               "sin ejecutar nada.", slot=lambda: self._start(True))
+        self.fast = QCheckBox("Compresión rápida (para probar)")
+        self.fast.setToolTip("Comprime el sistema de la ISO con zstd en vez de xz: ese paso pasa de\n"
+                             "minutos a segundos, pero la ISO sale algo más grande.\n"
+                             "Para la ISO que vayas a publicar, déjalo desmarcado.")
         adv.body.addWidget(self.skip_aur)
+        adv.body.addWidget(self.fast)
         adv.body.addWidget(self.dry_btn, 0, Qt.AlignLeft)
         self.body.addWidget(adv)
         self.body.addStretch(1)
@@ -798,7 +813,8 @@ class BuildPage(Page):
         self.dry_btn.setEnabled(False)
         self._update_start()
         project = self.project
-        opts = BuildOptions(dry_run=dry, skip_aur=self.skip_aur.isChecked())
+        opts = BuildOptions(dry_run=dry, skip_aur=self.skip_aur.isChecked(),
+                            fast_compression=self.fast.isChecked())
         self.runner = Runner(self.bridge.event.emit, dry_run=dry, interactive=False,
                              log_path=project.work_dir / "build.log")
 

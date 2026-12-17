@@ -1,0 +1,2 @@
+# Usuario del entorno live: administrador sin contraseña (el instalador corre como root).
+live ALL=(ALL:ALL) NOPASSWD: ALL

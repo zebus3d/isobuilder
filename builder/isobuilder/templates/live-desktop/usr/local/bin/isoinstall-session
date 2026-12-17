@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+# Sesión gráfica del entorno live de @DISTRO_NAME@: Plasma (Wayland) con el instalador en una
+# ventana. Si Plasma no llega a abrir el instalador (gráfica rara, sin DRM…), se cae al de
+# siempre: kitty/foot a pantalla completa o la consola de texto.
+
+marker=/tmp/isoinstall.ui-started
+log=/tmp/isoinstall-session.log
+cfg() { kwriteconfig6 --file "$1" --group "$2" --key "$3" "$4" 2>>"$log"; }
+
+if compgen -G "/dev/dri/card*" >/dev/null && command -v startplasma-wayland >/dev/null; then
+    # Sin contraseña no se puede desbloquear: nada de bloqueo de pantalla ni al suspender.
+    cfg kscreenlockerrc Daemon Autolock false
+    cfg kscreenlockerrc Daemon LockOnResume false
+    cfg kwinrc Windows Placement Centered
+    cfg kxkbrc Layout LayoutList "@XKB_LAYOUT@"
+    cfg kxkbrc Layout Use true
+    cfg baloofilerc "Basic Settings" Indexing-Enabled false
+    # Acceso directo en el escritorio (Escritorio, Desktop… según el idioma).
+    xdg-user-dirs-update 2>>"$log"
+    desk=$(xdg-user-dir DESKTOP 2>/dev/null)
+    [[ -n $desk && $desk != "$HOME" ]] || desk=$HOME/Desktop
+    mkdir -p "$desk"
+    install -m 755 /usr/share/applications/isoinstall.desktop "$desk/"
+
+    export XKB_DEFAULT_LAYOUT="@XKB_LAYOUT@"
+    startplasma-wayland >>"$log" 2>&1
+    # Plasma abrió el instalador: se salió del escritorio a propósito.
+    [[ -e $marker ]] && exit 0
+    echo "No se pudo abrir el escritorio (detalles en $log). Se abre el instalador a pantalla completa."
+    sleep 2
+fi
+exec sudo /usr/local/bin/isoinstall-launch

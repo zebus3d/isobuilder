@@ -59,7 +59,8 @@ def cmd_capture(args) -> int:
 
 def cmd_build(args) -> int:
     project = load_project(args.project)
-    opts = BuildOptions(dry_run=args.dry_run, skip_aur=args.skip_aur, skip_iso=args.skip_iso)
+    opts = BuildOptions(dry_run=args.dry_run, skip_aur=args.skip_aur, skip_iso=args.skip_iso,
+                        fast_compression=args.fast)
     try:
         build(project, _print_event, opts)
     except BuildError as exc:
@@ -121,6 +122,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--dry-run", action="store_true", help="mostrar lo que se haría")
     p.add_argument("--skip-aur", action="store_true", help="no compilar paquetes de AUR")
     p.add_argument("--skip-iso", action="store_true", help="todo menos mkarchiso")
+    p.add_argument("--fast", action="store_true",
+                   help="compresión rápida (zstd): mucho más rápido, ISO algo mayor; para probar")
     p.set_defaults(func=cmd_build)
 
     p = sub.add_parser("test-vm", help="probar una ISO en QEMU")

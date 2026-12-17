@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Instalar @DISTRO_NAME@
+Exec=/usr/local/bin/isoinstall-window
+Icon=system-software-install
+Terminal=false
+X-KDE-autostart-phase=2

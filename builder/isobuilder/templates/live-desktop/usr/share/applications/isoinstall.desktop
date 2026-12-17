@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Instalar @DISTRO_NAME@
+Comment=Abre el instalador de @DISTRO_NAME@
+Exec=/usr/local/bin/isoinstall-window
+Icon=system-software-install
+Terminal=false
+Categories=System;

@@ -1,0 +1,7 @@
+#!/bin/sh
+# tty1 del entorno live de @DISTRO_NAME@:
+#   arranque normal                → root, y su ~/.zlogin abre el instalador a pantalla completa;
+#   «live con escritorio» (isoinstall.mode=desktop) → «live», y su ~/.zlogin abre Plasma.
+user=root
+grep -qw 'isoinstall.mode=desktop' /proc/cmdline && user=live
+exec /usr/bin/agetty --noreset --noclear --autologin "$user" - "$1"

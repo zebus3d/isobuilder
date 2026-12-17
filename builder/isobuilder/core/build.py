@@ -34,6 +34,7 @@ class BuildOptions:
     dry_run: bool = False
     skip_aur: bool = False          # para iterar rápido: sin AUR (sin Brave, sin NVIDIA antiguos)
     skip_iso: bool = False          # todo menos mkarchiso
+    fast_compression: bool = False  # zstd-3 en vez de xz: ~30× más rápido comprimiendo, ISO algo mayor
 
 
 def helper_cmd() -> list[str]:
@@ -123,7 +124,8 @@ def build(project: Project, on_event: Callable | None = None, opts: BuildOptions
     step(4)
     if RELENG.is_dir():
         profile = generate_profile(project, repo_dir, catalog_src=project.catalog_path() or DEFAULT_CATALOG,
-                                   plasma_profile=plasma_profile, own_programs=own_programs)
+                                   plasma_profile=plasma_profile, own_programs=own_programs,
+                                   fast_compression=opts.fast_compression)
         r.emit("line", f"Perfil generado en {profile}")
     else:
         r.emit("line", "aviso: sin archiso no se puede generar el perfil")

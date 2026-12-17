@@ -8,8 +8,15 @@ desaparecido Anarchy Linux pero con aspecto moderno: color real, ratón y teclad
 - **Builder** (`isobuilder`, CLI y GUI PySide6): a partir de un proyecto TOML genera la ISO con
   `archiso` (perfil `releng`), compila lo que haga falta de AUR (Brave, drivers NVIDIA antiguos,
   yay solo si hace falta…) en un **repo local que viaja dentro de la ISO**, y empaqueta **tu configuración de Plasma**.
-- **Instalador** (`isoinstall`): arranca solo en la ISO dentro de `cage` + `kitty` (respaldo:
-  `foot` sin OpenGL y, por último, la consola). Asistente con:
+- **ISO con dos entradas de arranque**:
+  - **Instalar** (la primera): el instalador a pantalla completa del tirón, dentro de `cage` +
+    `kitty` (respaldo: `foot` sin OpenGL y, por último, la consola).
+  - **Live con escritorio** (`[live] desktop = true`, de serie): Plasma con el instalador en una
+    ventana de kitty, y Dolphin («Abrir como administrador»), GParted, Kate y Konsole a mano. Sirve
+    para, antes de instalar, montar tu disco y renombrar tu `/home/<usuario>` para reinstalar con
+    el mismo nombre sin heredar su configuración. Usuario `live` sin contraseña y con sudo.
+- **Instalador** (`isoinstall`). Atajos: Alt + la inicial de la acción (Alt+C continuar, Alt+A
+  atrás, Alt+S salir). Asistente con:
   - disco entero, **junto a Windows/otro Linux** o **manual** (cfdisk + asignar puntos de montaje);
   - btrfs con subvolúmenes y **snapshots** (snapper + arrancar desde GRUB), ext4 o xfs;
   - GRUB (UEFI/BIOS, os-prober) o systemd-boot;
@@ -17,6 +24,7 @@ desaparecido Anarchy Linux pero con aspecto moderno: color real, ratón y teclad
     Broadcom `wl`, portátiles (touchpad, energía), firmware de audio;
   - escritorios: tu Plasma, Plasma, GNOME, XFCE, Hyprland, i3 o ninguno;
   - **catálogo de software** con casillas y lo recomendado marcado de serie;
+  - mirrors: al instalar mide los más rápidos en ese momento (del país, o de todo el mundo);
   - resumen con confirmación escrita antes de borrar nada y log en vivo;
   - instalación desatendida con `isoinstall --config respuestas.json --yes`.
 
@@ -28,7 +36,7 @@ pip install -e '.[gui,dev]'          # o en un venv
 
 isobuilder new ~/midistro --name "Mi Distro"
 isobuilder capture-plasma ~/midistro/distro.toml
-isobuilder build ~/midistro/distro.toml          # --skip-aur para iterar rápido
+isobuilder build ~/midistro/distro.toml          # --skip-aur --fast para iterar rápido
 isobuilder test-vm ~/midistro/out/midistro-*.iso  # --bios / --no-gl
 isobuilder-gui                                    # lo mismo, con ventana
 isoinstall --demo                                 # el instalador con hardware simulado

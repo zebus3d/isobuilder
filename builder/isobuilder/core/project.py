@@ -42,6 +42,10 @@ class Project:
     live_packages: list[str] = field(default_factory=list)
     live_keymap: str = "es"
     live_xkb_layout: str = "es"
+    # Además del instalador a pantalla completa (la entrada de siempre), una entrada de arranque
+    # «live con escritorio»: Plasma con el instalador en una ventana, para montar el disco y
+    # renombrar carpetas (p. ej. la home vieja, y reinstalar con el mismo usuario) antes de instalar.
+    live_desktop: bool = True
 
     installer_defaults: dict = field(default_factory=dict)
     installer_theme: dict = field(default_factory=dict)
@@ -135,6 +139,7 @@ def load_project(path: str | Path) -> Project:
         live_packages=list(live.get("packages", [])),
         live_keymap=live.get("keymap", "es"),
         live_xkb_layout=live.get("xkb_layout", "es"),
+        live_desktop=bool(live.get("desktop", True)),
         services_live=list(live.get("services", [])),
         installer_defaults=dict(inst.get("defaults", {})),
         installer_theme=dict(inst.get("theme", {})),

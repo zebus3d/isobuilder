@@ -38,7 +38,7 @@ def project_to_toml(p: Project) -> str:
         "# Proyecto de isobuilder (guardado desde la aplicación).\n",
         table("distro", {"name": p.name, "id": p.id, "version": p.version, "publisher": p.publisher,
                          **({"label": p.label} if p.label else {})}),
-        table("live", {"keymap": p.live_keymap, "xkb_layout": p.live_xkb_layout,
+        table("live", {"desktop": p.live_desktop, "keymap": p.live_keymap, "xkb_layout": p.live_xkb_layout,
                        "packages": p.live_packages, "services": p.services_live},
               "Entorno live de la ISO"),
         table("installer.defaults", p.installer_defaults, "Valores iniciales del instalador"),

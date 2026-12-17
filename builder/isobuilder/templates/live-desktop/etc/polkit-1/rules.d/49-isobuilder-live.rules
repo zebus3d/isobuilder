@@ -1,0 +1,7 @@
+// Entorno live: «live» puede montar discos internos, abrir carpetas como administrador
+// (Dolphin → «Abrir como administrador») o usar el gestor de particiones sin contraseña.
+polkit.addRule(function (action, subject) {
+    if (subject.user == "live") {
+        return polkit.Result.YES;
+    }
+});
