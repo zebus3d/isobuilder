@@ -336,3 +336,18 @@ def test_vm_in_libvirt_session():
     assert any("secure-boot,firmware.feature0.enabled=no" in c for c in cmd)
     bios = vm.virt_install_command("isobuilder-x", Path("/h/x.iso"), Path("/h/t.qcow2"), bios=True, gl=False)
     assert not any("uefi" in c for c in bios) and "vga" in bios
+
+
+def test_vm_gl_uses_desktop_gpu(tmp_path):
+    """Con dos gráficas, SPICE GL va en la de arranque (la del escritorio): con la otra,
+    virt-manager enseña la VM en negro."""
+    from pathlib import Path
+    from isobuilder.core import vm
+    for name, boot in (("renderD128", "1"), ("renderD129", "0")):
+        (tmp_path / name / "device").mkdir(parents=True)
+        (tmp_path / name / "device" / "boot_vga").write_text(boot + "\n")
+    assert vm.display_render_node(tmp_path) == "/dev/dri/renderD128"
+    cmd = vm.virt_install_command("x", Path("/h/x.iso"), Path("/h/t.qcow2"), bios=False, gl=True,
+                                  rendernode="/dev/dri/renderD128")
+    assert "spice,gl.enable=yes,gl.rendernode=/dev/dri/renderD128,listen=none" in cmd
+    assert vm.display_render_node(tmp_path / "nada") is None

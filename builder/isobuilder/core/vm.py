@@ -29,8 +29,25 @@ def libvirt_available() -> bool:
         return False
 
 
+def display_render_node(sysfs: Path = Path("/sys/class/drm")) -> str | None:
+    """El render node de la gráfica que pinta el escritorio (la de arranque, boot_vga=1).
+
+    Con dos gráficas (portátil AMD/Intel + NVIDIA), libvirt elige un render node por su cuenta
+    para SPICE con GL y puede coger la NVIDIA: la VM pinta allí y virt-manager, que dibuja con la
+    integrada, no puede mostrar esos fotogramas y la pantalla de la VM sale en negro."""
+    nodes = sorted(sysfs.glob("renderD*"))
+    for node in nodes:
+        try:
+            if (node / "device" / "boot_vga").read_text().strip() == "1":
+                return f"/dev/dri/{node.name}"
+        except OSError:
+            continue
+    return f"/dev/dri/{nodes[0].name}" if len(nodes) == 1 else None
+
+
 def virt_install_command(name: str, iso: Path, disk: Path, bios: bool, gl: bool,
-                         memory_mib: int = 4096, cpus: int = 4) -> list[str]:
+                         memory_mib: int = 4096, cpus: int = 4,
+                         rendernode: str | None = None) -> list[str]:
     """Lo mismo que la VM de qemu (4 GB, 4 núcleos, disco virtio, ratón de tableta), con la ISO
     primero en el arranque. UEFI sin Secure Boot: la ISO de archiso no está firmada."""
     cmd = ["virt-install", "--connect", URI, "--name", name, "--memory", str(memory_mib),
@@ -46,7 +63,8 @@ def virt_install_command(name: str, iso: Path, disk: Path, bios: bool, gl: bool,
     else:
         cmd += ["--boot", "bootmenu.enable=on"]
     if gl:
-        cmd += ["--graphics", "spice,gl.enable=yes,listen=none", "--video", "virtio,accel3d=yes"]
+        node = f",gl.rendernode={rendernode}" if rendernode else ""
+        cmd += ["--graphics", f"spice,gl.enable=yes{node},listen=none", "--video", "virtio,accel3d=yes"]
     else:
         cmd += ["--graphics", "spice", "--video", "vga"]
     return cmd
@@ -84,7 +102,9 @@ def start(distro_id: str, iso: Path, disk: Path, bios: bool, gl: bool) -> tuple[
     pantalla en virt-manager. Devuelve (ok, mensaje)."""
     name = domain_name(distro_id)
     remove_domain(name)
-    r = subprocess.run(virt_install_command(name, iso, disk, bios, gl), capture_output=True,
+    r = subprocess.run(virt_install_command(name, iso, disk, bios, gl,
+                                            rendernode=display_render_node() if gl else None),
+                       capture_output=True,
                        text=True, timeout=120)
     if r.returncode != 0:
         lines = (r.stderr or r.stdout).strip().splitlines()
