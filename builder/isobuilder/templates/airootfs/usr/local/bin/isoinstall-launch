@@ -19,7 +19,8 @@ attempt() {
 
 if compgen -G "/dev/dri/card*" >/dev/null; then
     attempt cage -s -- kitty --start-as=fullscreen isoinstall && exit 0
-    WLR_RENDERER=pixman attempt cage -s -- foot isoinstall && exit 0
+    WLR_RENDERER=pixman attempt cage -s -- foot -o colors.background=1a1a1a \
+        -o colors.foreground=e6e6e6 -o pad=8x8 isoinstall && exit 0
     echo "No se pudo abrir el modo gráfico (detalles en $log). Se usa la consola de texto."
     sleep 2
 fi

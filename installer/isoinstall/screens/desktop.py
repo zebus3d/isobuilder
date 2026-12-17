@@ -21,7 +21,7 @@ class DesktopStep(StepPanel):
         ol.clear_options()
         ids = list(self.state.profiles)
         for pid, prof in self.state.profiles.items():
-            ol.add_option(Option(f"[b]{prof.name}[/b]\n[dim]{prof.description}[/dim]", id=pid))
+            ol.add_option(Option(f"[b]{prof.name}[/b]\n[dim]{prof.description}[/dim]\n", id=pid))
         if cfg.desktop in ids:
             ol.highlighted = ids.index(cfg.desktop)
         self._detail(cfg.desktop)

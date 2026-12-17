@@ -1,0 +1,130 @@
+"""Dibujo de un disco en la terminal: una barra con cada partición a escala y su leyenda.
+
+Se dibuja el disco «ahora» y «después» para que se vea, sin saber de particiones, qué se
+conserva, qué se borra y dónde irá el sistema nuevo.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+from rich.table import Table
+from rich.text import Text
+
+from ..backend.hardware import GIB, Disk, Partition, human_size
+
+FREE = "free"
+NEW = "new"
+
+# Colores sobrios, poco saturados, para que el único que destaque sea el del sistema nuevo.
+STYLE = {"efi": "#b39b6b", "windows": "#6f93ad", "linux": "#7f9f6e", "swap": "#8f84a8",
+         "other": "#8a8a8a", FREE: "#3c3c3c", NEW: "#7aa2f7"}   # NEW: el color del tema
+
+
+@dataclass
+class Segment:
+    kind: str
+    size: int         # bytes
+    label: str
+
+
+def kind_of(p: Partition) -> str:
+    if p.is_esp:
+        return "efi"
+    fs = (p.fstype or "").lower()
+    if fs in ("ntfs", "exfat") or "windows" in p.label.lower():
+        return "windows"
+    if fs == "swap":
+        return "swap"
+    if fs in ("ext4", "btrfs", "xfs", "f2fs", "ext3"):
+        return "linux"
+    return "other"
+
+
+def describe(p: Partition, disk: Disk) -> str:
+    names = {"efi": "Arranque (EFI)", "windows": "Windows", "linux": "Linux", "swap": "Swap",
+             "other": "Otro"}
+    kind = kind_of(p)
+    name = p.label if p.label and kind not in ("efi",) else names[kind]
+    if kind == "windows" and p.label and p.label.lower() != "windows":
+        name = f"{p.label} (Windows)"
+    return name
+
+
+def current(disk: Disk) -> list[Segment]:
+    """Particiones y huecos del disco tal como está."""
+    ss = disk.sector_size
+    segs: list[Segment] = []
+    pos = 2048
+    for p in sorted(disk.partitions, key=lambda p: p.start):
+        if p.start - pos > 2048 * 64:                 # huecos de más de 64 MiB
+            segs.append(Segment(FREE, (p.start - pos) * ss, "Libre"))
+        segs.append(Segment(kind_of(p), p.size * ss, describe(p, disk)))
+        pos = p.start + p.size
+    tail = disk.size - pos * ss
+    if tail > 64 * 2 ** 20:
+        segs.append(Segment(FREE, tail, "Libre"))
+    return segs or [Segment(FREE, disk.size, "Vacío")]
+
+
+def after(disk: Disk, mode: str, distro: str, root_size_gib: int = 0) -> list[Segment]:
+    """Cómo quedará el disco con el modo elegido."""
+    if mode == "auto":
+        return [Segment("efi", GIB, "Arranque (EFI)"), Segment(NEW, disk.size - GIB, distro)]
+    if mode == "alongside":
+        free = disk.largest_free_bytes
+        use = min(free, root_size_gib * GIB) if root_size_gib else free
+        segs, placed = [], False
+        for s in current(disk):
+            if s.kind == FREE and not placed and s.size >= free - 64 * 2 ** 20:
+                segs.append(Segment(NEW, use, distro))
+                if s.size - use > 64 * 2 ** 20:
+                    segs.append(Segment(FREE, s.size - use, "Libre"))
+                placed = True
+            else:
+                segs.append(s)
+        return segs
+    return current(disk)
+
+
+def bar(segs: list[Segment], width: int, new_color: str = "") -> Text:
+    """La barra a escala; cada segmento mide al menos 1 columna para que se vea."""
+    total = sum(s.size for s in segs) or 1
+    cols = [max(1, round(s.size / total * width)) for s in segs]
+    while sum(cols) > width:                       # ajustar el redondeo
+        cols[cols.index(max(cols))] -= 1
+    while sum(cols) < width:
+        cols[cols.index(max(cols))] += 1
+    out = Text()
+    for s, n in zip(segs, cols):
+        color = new_color if s.kind == NEW and new_color else STYLE[s.kind]
+        out.append("▆" * n if s.kind == FREE else "█" * n, style=color)
+    return out
+
+
+def legend(segs: list[Segment], new_color: str = "") -> Text:
+    out = Text()
+    for i, s in enumerate(segs):
+        if i:
+            out.append("   ")
+        out.append("■ ", style=new_color if s.kind == NEW and new_color else STYLE[s.kind])
+        out.append(s.label, style="bold" if s.kind == NEW else "")
+        out.append(f" {human_size(s.size)}", style="dim")
+    return out
+
+
+def picture(disk: Disk, mode: str, distro: str, root_size_gib: int = 0, width: int = 64,
+            new_color: str = "") -> Table:
+    """«Ahora» y «Después», con su leyenda, listo para un Static."""
+    t = Table.grid(padding=(0, 2))
+    t.add_column(style="bold", no_wrap=True, justify="right")
+    t.add_column()
+    now = current(disk)
+    t.add_row("Ahora", bar(now, width))
+    t.add_row("", legend(now))
+    if mode != "manual":
+        later = after(disk, mode, distro, root_size_gib)
+        t.add_row("", "")
+        t.add_row("Después", bar(later, width, new_color))
+        t.add_row("", legend(later, new_color))
+    return t

@@ -1,13 +1,14 @@
 """Todo el aspecto de la GUI: colores y QSS en un solo sitio."""
 
-BG = "#16161e"
-SURFACE = "#1f2335"
-SURFACE_ALT = "#292e42"
-BORDER = "#3b4261"
-TEXT = "#c0caf5"
-MUTED = "#8a93b8"          # 5.15:1 sobre SURFACE (medido)
+# Grises neutros (sin tinte azul); el azul queda solo como color de acento.
+BG = "#1a1a1a"
+SURFACE = "#242424"
+SURFACE_ALT = "#2f2f2f"
+BORDER = "#5a5a5a"
+TEXT = "#e6e6e6"           # 13.9:1 sobre BG
+MUTED = "#a3a3a3"          # 6.15:1 sobre SURFACE, 5.31:1 sobre SURFACE_ALT (medido)
 PRIMARY = "#7aa2f7"
-PRIMARY_TEXT = "#16161e"
+PRIMARY_TEXT = "#1a1a1a"       # 6.91:1 sobre PRIMARY
 DANGER = "#f7768e"
 SUCCESS = "#9ece6a"
 WARN = "#e0af68"

@@ -9,6 +9,7 @@ from textual.widgets import Button, Checkbox, Input, RadioButton, RadioSet, Sele
 from ..backend.config import PartitionAssignment
 from ..backend.hardware import GIB, detect_disks, human_size
 from .base import StepPanel, field_label
+from .diskbar import picture
 
 MODES = [("auto", "Usar el disco entero (borra todo lo que tenga)"),
          ("alongside", "Instalar junto a otro sistema (Windows u otro Linux), en el espacio libre"),
@@ -32,6 +33,7 @@ class DiskStep(StepPanel):
             yield field_label("Disco")
             yield Select([], id="disk-device", allow_blank=True, prompt="Elige un disco")
             yield Static("", id="disk-info", classes="card")
+            yield Static("", id="disk-warning", classes="notice danger")
         with Vertical(id="disk-alongside"):
             yield field_label("Tamaño para el nuevo sistema (GiB)",
                               "0 = todo el hueco libre más grande del disco.")
@@ -68,6 +70,8 @@ class DiskStep(StepPanel):
         sel.set_options(options)
         if d.device in {p for _, p in options}:
             sel.value = d.device
+        elif options:
+            sel.value = self._suggested_disk()
         cf = self.query_one("#cfdisk-device", Select)
         cf.set_options(options)
         if options:
@@ -78,6 +82,16 @@ class DiskStep(StepPanel):
         self.query_one("#zram", Switch).value = d.swap == "zram"
         self._rebuild_rows(d.partitions)
         self._refresh()
+
+    def _suggested_disk(self) -> str:
+        """Un disco interno vacío si lo hay; si no, el interno más grande."""
+        internal = [d for d in self.state.hw.disks if not d.removable] or self.state.hw.disks
+        empty = [d for d in internal if not d.partitions]
+        return max(empty or internal, key=lambda d: d.size).path
+
+    def on_input_changed(self, event: Input.Changed) -> None:
+        if event.input.id == "root-size":
+            self._update_info()
 
     def _mode(self) -> str:
         pressed = self.query_one("#disk-mode", RadioSet).pressed_button
@@ -98,18 +112,29 @@ class DiskStep(StepPanel):
 
     def _update_info(self) -> None:
         info = self.query_one("#disk-info", Static)
+        warn = self.query_one("#disk-warning", Static)
         disk = self.state.hw.disk(self.query_one("#disk-device", Select).value or "")
+        mode = self._mode()
+        info.display = disk is not None
+        warn.display = False
         if disk is None:
-            info.update("")
             return
-        lines = [f"[b]{disk.describe()}[/b]  tabla: {disk.table or 'vacío'}"]
-        for p in disk.partitions:
-            lines.append(f"  {p.path:<16} {human_size(p.size * disk.sector_size):>10}  "
-                         f"{p.fstype or '-':<8} {p.label}{'  (EFI)' if p.is_esp else ''}")
-        lines.append(f"  Espacio libre más grande: {human_size(disk.largest_free_bytes)}")
-        if self._mode() == "auto" and disk.partitions:
-            lines.append("[red]Todo lo anterior se BORRARÁ.[/red]")
-        info.update("\n".join(lines))
+        try:
+            size = int(self.query_one("#root-size", Input).value or 0)
+        except ValueError:
+            size = 0
+        # Ancho útil de la tarjeta menos la columna «Después» y los márgenes.
+        width = max(30, min(72, min(96, self.content_size.width or 80) - 22))
+        info.update(picture(disk, mode, self.state.cfg.distro_name, size, width,
+                            self.app.current_theme.primary))
+        if mode == "auto" and disk.partitions:
+            warn.update(f"Se borrará todo lo que hay en {disk.model or disk.path} "
+                        f"({human_size(disk.size)}), incluidos otros sistemas y tus archivos.")
+            warn.display = True
+        elif mode == "alongside" and disk.largest_free_bytes < 20 * GIB:
+            warn.update(f"Solo hay {human_size(disk.largest_free_bytes)} libres y hacen falta 20 GiB. "
+                        "Haz sitio antes reduciendo la partición del otro sistema desde ese sistema.")
+            warn.display = True
 
     def on_radio_set_changed(self, _event) -> None:
         self._refresh()

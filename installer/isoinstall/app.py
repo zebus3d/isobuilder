@@ -21,6 +21,10 @@ from textual.containers import Horizontal, Vertical
 from textual.theme import Theme
 from textual.widgets import Button, ContentSwitcher, Footer, OptionList, Static
 from textual.widgets.option_list import Option
+from textual.widgets._toggle_button import ToggleButton
+
+# Casillas y listas de selección: una marca limpia en vez de la «X» por defecto.
+ToggleButton.BUTTON_INNER = "✓"
 
 from .backend import hardware
 from .backend.catalog import Catalog, load_catalog
@@ -47,13 +51,14 @@ STEPS: list[type[StepPanel]] = [WelcomeStep, RegionStep, NetworkStep, DiskStep, 
                                 DesktopStep, SoftwareStep, UsersStep, SummaryStep]
 
 DEFAULT_THEME = {"primary": "#7aa2f7", "secondary": "#bb9af7", "accent": "#7dcfff",
-                 "foreground": "#c0caf5", "background": "#16161e", "surface": "#1f2335",
-                 "panel": "#292e42", "success": "#9ece6a", "warning": "#e0af68", "error": "#f7768e"}
+                 "foreground": "#e6e6e6", "background": "#1a1a1a", "surface": "#242424",
+                 "panel": "#2f2f2f", "success": "#9ece6a", "warning": "#e0af68", "error": "#f7768e"}
 
 
 class IsoInstallApp(App):
     CSS_PATH = "theme.tcss"
     TITLE = "Instalador"
+    ENABLE_COMMAND_PALETTE = False   # el «^p palette» del pie solo confunde a quien instala
     BINDINGS = [Binding("ctrl+n", "next", "Siguiente"), Binding("ctrl+b", "back", "Atrás"),
                 Binding("ctrl+q", "quit", "Salir", priority=True)]
 
@@ -86,16 +91,18 @@ class IsoInstallApp(App):
     # --- interfaz ------------------------------------------------------------------------------
 
     def compose(self) -> ComposeResult:
-        yield Static(f" {self.cfg.distro_name} · Instalador"
-                     + ("   [reverse] MODO PRUEBA: no se toca ningún disco [/reverse]" if self.dry_run else ""),
-                     id="topbar")
+        with Horizontal(id="topbar"):
+            yield Static(f"[b]{self.cfg.distro_name}[/b]  ·  Instalador", id="topbar-title")
+            if self.dry_run:
+                yield Static(" MODO PRUEBA · no se toca ningún disco ", id="topbar-badge")
+            yield Static("", id="topbar-step")
         with Horizontal(id="main"):
             yield OptionList(id="sidebar")
             with Vertical(id="content"):
                 with ContentSwitcher(initial=self.panels[0].id, id="switcher"):
                     yield from self.panels
         with Horizontal(id="nav"):
-            yield Button("Atrás", id="back")
+            yield Button("← Atrás", id="back")
             yield Static("", id="nav-spacer")
             yield Button("Siguiente", id="next", variant="primary")
         yield Footer()
@@ -114,9 +121,13 @@ class IsoInstallApp(App):
         sb = self.query_one("#sidebar", OptionList)
         sb.clear_options()
         for i, panel in enumerate(self.panels):
-            mark = "[green]✔[/green]" if i < self.reached and i != self.index else (
-                "[b]›[/b]" if i == self.index else " ")
-            sb.add_option(Option(f"{mark} {panel.TITLE}", id=str(i), disabled=i > self.reached))
+            if i == self.index:
+                text = f"[b]{i + 1:>2}  {panel.TITLE}[/b]"
+            elif i < self.reached:
+                text = f"[$success] ✓[/]  {panel.TITLE}"
+            else:
+                text = f"[dim]{i + 1:>2}  {panel.TITLE}[/dim]"
+            sb.add_option(Option(text, id=str(i), disabled=i > self.reached))
         sb.highlighted = self.index
 
     def _go(self, index: int) -> None:
@@ -129,7 +140,10 @@ class IsoInstallApp(App):
         self.query_one("#back", Button).disabled = index == 0
         last = index == len(self.panels) - 1
         nxt = self.query_one("#next", Button)
-        nxt.label = ("Instalar (simulado)" if self.dry_run else "Instalar") if last else "Siguiente"
+        nxt.label = (("Instalar (simulado)" if self.dry_run else "Instalar ahora") if last
+                     else f"{self.panels[index + 1].TITLE} →")
+        nxt.styles.min_width = len(str(nxt.label)) + 8   # que el texto no se parta en dos líneas
+        self.query_one("#topbar-step", Static).update(f"Paso {index + 1} de {len(self.panels)}")
         nxt.variant = "error" if last and not self.dry_run else "primary"
         self._render_sidebar()
 
@@ -152,6 +166,12 @@ class IsoInstallApp(App):
         if self.index > 0:
             self.panels[self.index].save(self.cfg)  # guarda lo escrito, aunque tenga errores
             self._go(self.index - 1)
+
+    def check_action(self, action: str, parameters: tuple) -> bool | None:
+        # Durante la instalación no hay pasos a los que ir: fuera del pie y sin efecto.
+        if action in ("next", "back") and self.screen is not self.screen_stack[0]:
+            return False
+        return True
 
     def on_button_pressed(self, event: Button.Pressed) -> None:
         if event.button.id == "next":

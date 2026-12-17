@@ -1,7 +1,7 @@
 """Recorre el asistente completo con el piloto de Textual, en modo demo (nada real)."""
 
 import pytest
-from textual.widgets import Input, RadioButton, RichLog, Select
+from textual.widgets import Input, RadioButton, Select
 
 from isoinstall.app import IsoInstallApp, demo_hardware, initial_config
 from isoinstall.backend.catalog import load_catalog
@@ -53,8 +53,7 @@ async def test_full_wizard_dry_run(mode, tmp_path, monkeypatch):
         assert isinstance(app.screen, InstallScreen)
         await app.workers.wait_for_complete()
         await pilot.pause()
-        log = app.screen.query_one("#log", RichLog)
-        text = "\n".join(str(line.text) for line in log.lines)
+        text = "\n".join(app.screen.log_lines)
         assert "pacstrap -K /mnt" in text and "brave-bin" in text
         assert "nvidia-open-dkms" in text and "nvidia-prime" in text
         assert app.screen.query_one("#install-result").display
