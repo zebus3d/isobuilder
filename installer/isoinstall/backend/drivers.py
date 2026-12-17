@@ -4,7 +4,8 @@ Prioridad: que funcione bien, aunque sea privativo. Lo que solo está en AUR (ra
 NVIDIA) lo compila el builder y lo mete en el repo local de la ISO; aquí solo se elige.
 
 NVIDIA, por el ID PCI del chip (heurística por rangos de la familia; se puede forzar en la UI):
-  Turing (GTX 16xx / RTX 20xx) y posteriores → nvidia-open-dkms (lo que recomienda NVIDIA)
+  Turing (GTX 16xx / RTX 20xx) y posteriores → nvidia-open (lo que recomienda NVIDIA); ya
+                                               compilado para linux y linux-lts, DKMS con otros
   Maxwell, Pascal, Volta (GTX 9xx/10xx)      → nvidia-580xx-dkms (AUR, última rama que los soporta)
   Kepler (GTX 6xx/7xx)                      → nvidia-470xx-dkms (AUR)
   Fermi y anteriores                         → nouveau (libre; no hay privativo que funcione hoy)
@@ -15,6 +16,9 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 NVIDIA_VENDOR = "10de"
+# Módulo abierto de NVIDIA ya compilado para cada kernel oficial: sin DKMS no hay que compilar
+# nada al instalar (1-3 minutos menos) ni hacen falta los headers. Con otros kernels, DKMS.
+NVIDIA_OPEN_PREBUILT = {"linux": "nvidia-open", "linux-lts": "nvidia-open-lts"}
 
 NVIDIA_BRANCH_PACKAGES = {
     "open": {"pkgs": ["nvidia-open-dkms", "nvidia-utils", "nvidia-settings"],
@@ -87,7 +91,7 @@ def parse_lspci(lspci_mm_n: str) -> list[PciDevice]:
 
 
 def choose_drivers(pci: list[PciDevice], cpu_vendor: str, laptop: bool, multilib: bool,
-                   nvidia_override: str = "auto") -> DriverPlan:
+                   nvidia_override: str = "auto", kernel: str = "linux") -> DriverPlan:
     plan = DriverPlan()
     # Base de firmware y audio: cubre casi todo el Wi-Fi (Intel, Realtek, MediaTek, Atheros)
     # y el sonido de portátiles modernos (Intel SOF).
@@ -112,7 +116,10 @@ def choose_drivers(pci: list[PciDevice], cpu_vendor: str, laptop: bool, multilib
         branch = nvidia_override if nvidia_override != "auto" else nvidia_branch_for(nvidia[0].device)
         plan.nvidia_branch = branch
         info = NVIDIA_BRANCH_PACKAGES[branch]
-        plan.add(*info["pkgs"])
+        pkgs = info["pkgs"]
+        if branch == "open" and kernel in NVIDIA_OPEN_PREBUILT:
+            pkgs = [NVIDIA_OPEN_PREBUILT[kernel] if p == "nvidia-open-dkms" else p for p in pkgs]
+        plan.add(*pkgs)
         if multilib:
             plan.add(*info["lib32"])
         if branch != "nouveau":

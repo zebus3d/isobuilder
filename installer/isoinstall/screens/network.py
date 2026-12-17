@@ -42,6 +42,7 @@ class NetworkStep(StepPanel):
         self.state.online = ok
         if ok:
             self.app.call_from_thread(self.app.locate)   # con red nueva, ya se puede ubicar
+            self.app.call_from_thread(self.app.prefetch_mirrors)
         devs = sysdata.wifi_devices()
         text = ("[green]● Conectado a Internet[/green]" if ok else
                 "[red]● Sin conexión[/red]" + (" — elige una red Wi-Fi" if devs else

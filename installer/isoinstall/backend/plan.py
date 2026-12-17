@@ -61,7 +61,7 @@ def build_plan(cfg: InstallConfig, hw: Hardware, profiles: dict[str, DesktopProf
     selected = catalog.defaults() if cfg.software is None else cfg.software
     sw_pkgs, sw_services, sw_repos = catalog.resolve(selected)
     multilib = "multilib" in sw_repos
-    drivers = (choose_drivers(hw.pci, hw.cpu_vendor, hw.laptop, multilib, cfg.nvidia_driver)
+    drivers = (choose_drivers(hw.pci, hw.cpu_vendor, hw.laptop, multilib, cfg.nvidia_driver, cfg.kernel)
                if cfg.gpu_drivers else DriverPlan(packages=["linux-firmware"]))
     packages = _packages(cfg, hw, lay, desktop, sw_pkgs, drivers)
     aur = set(catalog.aur_packages()) | set(NVIDIA_AUR_PACKAGES)
@@ -76,7 +76,10 @@ def build_plan(cfg: InstallConfig, hw: Hardware, profiles: dict[str, DesktopProf
     steps = [
         _prepare_step(cfg, sw_repos),
         disk_step,
-        Step("pacstrap", "Instalar los paquetes").add(Cmd("pacstrap", "-K", TARGET, *packages)),
+        # vconsole.conf antes de pacstrap: el initramfs que genera pacstrap ya lleva el teclado
+        # y la letra de la consola, y no hay que rehacerlo después (ver _system_step).
+        Step("pacstrap", "Instalar los paquetes").add(WriteFile("/etc/vconsole.conf", _vconsole(cfg)),
+                                                     Cmd("pacstrap", "-K", TARGET, *packages)),
         _fstab_step(lay),
         _locale_step(cfg),
         _users_step(cfg),
@@ -89,7 +92,10 @@ def build_plan(cfg: InstallConfig, hw: Hardware, profiles: dict[str, DesktopProf
                                                             for s in services)))
     if post_scripts:
         steps.append(_post_step(post_scripts))
-    steps.append(Step("finish", "Terminar").add(Cmd("sync"),
+    # Los paquetes descargados (~2 GB) no le sirven a nadie en el disco instalado.
+    steps.append(Step("finish", "Terminar").add(Cmd("find", f"{TARGET}/var/cache/pacman/pkg", "-mindepth", "1",
+                                                    "-delete", check=False),
+                                                Cmd("sync"),
                                                 *(Cmd("swapoff", s, check=False) for s in lay.swap),
                                                 Cmd("umount", "-R", TARGET, check=False)))
     return Plan(steps=[s for s in steps if s.actions], layout=lay, packages=packages,
@@ -102,7 +108,7 @@ def build_plan(cfg: InstallConfig, hw: Hardware, profiles: dict[str, DesktopProf
 def _packages(cfg: InstallConfig, hw: Hardware, lay: Layout, desktop: DesktopProfile,
               software: list[str], drivers: DriverPlan) -> list[str]:
     pkgs = list(BASE_PACKAGES)
-    pkgs += [cfg.kernel, f"{cfg.kernel}-headers"]
+    pkgs.append(cfg.kernel)
     if hw.cpu_vendor in ("intel", "amd"):
         pkgs.append(f"{hw.cpu_vendor}-ucode")
     pkgs += SHELL_PACKAGES[cfg.shell]
@@ -124,6 +130,10 @@ def _packages(cfg: InstallConfig, hw: Hardware, lay: Layout, desktop: DesktopPro
     pkgs += drivers.packages
     pkgs += VM_PACKAGES.get(hw.virtual_machine, [])
     pkgs += desktop.packages + software + cfg.extra_packages
+    # Los headers del kernel (~70 MB, decenas de miles de ficheros) solo hacen falta para
+    # compilar módulos DKMS (NVIDIA antiguas, Broadcom wl, VirtualBox…).
+    if any(p.endswith("-dkms") for p in pkgs):
+        pkgs.insert(pkgs.index(cfg.kernel) + 1, f"{cfg.kernel}-headers")
     return list(dict.fromkeys(p for p in pkgs if p))
 
 
@@ -157,7 +167,9 @@ def _prepare_step(cfg: InstallConfig, repos: list[str]) -> Step:
     # Con Internet ya, se miden los mirrors en ese momento (si el país tiene pocos, también los del
     # mundo) y la velocidad, que decide las descargas en paralelo; pacstrap copia la lista al
     # sistema. Si falla, se queda la de la ISO (la ordena reflector.service al arrancar).
-    step.add(Cmd("python3", "-m", "isoinstall.backend.mirrors", "live",
+    # --reuse: si el instalador ya los midió en segundo plano (mientras se rellenaban las
+    # pantallas) para ese país, no se repite; si sigue midiendo, se espera a que acabe.
+    step.add(Cmd("python3", "-m", "isoinstall.backend.mirrors", "live", "--reuse",
                  *([cfg.mirror_country] if cfg.mirror_country else []), check=False))
     if "multilib" in repos:
         step.add(Cmd("sed", "-i", ENABLE_MULTILIB, "/etc/pacman.conf"))
@@ -175,7 +187,6 @@ def _locale_step(cfg: InstallConfig) -> Step:
     step.add(WriteFile("/etc/locale.gen", "".join(f"{loc} UTF-8\n" for loc in locales), append=True),
              chroot("locale-gen"),
              WriteFile("/etc/locale.conf", f"LANG={cfg.locale}\n"),
-             WriteFile("/etc/vconsole.conf", f"KEYMAP={cfg.keymap}\nFONT=ter-v22n\n"),
              WriteFile("/etc/X11/xorg.conf.d/00-keyboard.conf",
                        'Section "InputClass"\n    Identifier "system-keyboard"\n'
                        '    MatchIsKeyboard "on"\n'
@@ -186,6 +197,10 @@ def _locale_step(cfg: InstallConfig) -> Step:
              WriteFile("/etc/hosts", "127.0.0.1 localhost\n::1 localhost\n"
                                      f"127.0.1.1 {cfg.hostname}.localdomain {cfg.hostname}\n"))
     return step
+
+
+def _vconsole(cfg: InstallConfig) -> str:
+    return f"KEYMAP={cfg.keymap}\nFONT=ter-v22n\n"
 
 
 def _users_step(cfg: InstallConfig) -> Step:
@@ -241,7 +256,10 @@ def _system_step(cfg: InstallConfig, repos: list[str], drivers: DriverPlan, lapt
     if "multilib" in repos:
         step.add(chroot("sed", "-i", ENABLE_MULTILIB, "/etc/pacman.conf"))
     if drivers.remove_kms_hook:
-        step.add(chroot("sed", "-i", "/^HOOKS=/ s/ kms//", "/etc/mkinitcpio.conf"))
+        # Lo único que cambia el initramfs tras pacstrap (que ya lo generó al instalar el
+        # kernel): solo entonces se rehace.
+        step.add(chroot("sed", "-i", "/^HOOKS=/ s/ kms//", "/etc/mkinitcpio.conf"),
+                 chroot("mkinitcpio", "-P"))
     if laptop:
         step.add(WriteFile("/etc/X11/xorg.conf.d/30-touchpad.conf", TOUCHPAD_XORG))
     if mime:
@@ -253,7 +271,6 @@ def _system_step(cfg: InstallConfig, repos: list[str], drivers: DriverPlan, lapt
         for path, wanted in shells.items():
             if wanted:
                 step.add(WriteFile(path, STARSHIP_INIT[path], append=path.endswith("rc")))
-    step.add(chroot("mkinitcpio", "-P"))
     return step
 
 

@@ -55,7 +55,7 @@ async def test_full_wizard_dry_run(mode, tmp_path, monkeypatch):
         await pilot.pause()
         text = "\n".join(app.screen.log_lines)
         assert "pacstrap -K /mnt" in text and "brave-bin" in text
-        assert "nvidia-open-dkms" in text and "nvidia-prime" in text
+        assert "nvidia-open " in text and "nvidia-prime" in text
         assert app.screen.query_one("#install-result").display
         app.save_screenshot(str(tmp_path / f"install-{mode}.svg"))
 

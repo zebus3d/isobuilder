@@ -83,6 +83,27 @@ class IsoInstallApp(App):
         self.index = 0
         self.reached = 0
         self.panels = [cls() for cls in STEPS]
+        self._mirrors_for: str | None = None     # país de la medición lanzada en segundo plano
+
+    # --- mirrors en segundo plano ------------------------------------------------------------
+
+    def prefetch_mirrors(self) -> None:
+        """Con red, mide los mirrors del país elegido mientras se rellenan las pantallas (tarda
+        20-40 s); al instalar, el paso de preparar reutiliza la medición en vez de esperarla.
+        Si luego se cambia de país, se lanza otra; si no se llega a medir, se mide al instalar."""
+        country = self.cfg.mirror_country or ""
+        if self.dry_run or not self.online or self._mirrors_for == country or os.geteuid() != 0:
+            return
+        import subprocess
+        self._mirrors_for = country
+        try:
+            with open("/tmp/isoinstall-mirrors-prefetch.log", "a") as log:
+                subprocess.Popen([sys.executable, "-m", "isoinstall.backend.mirrors", "live", "--reuse",
+                                  *([country] if country else [])],
+                                 stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
+                                 start_new_session=True)
+        except OSError:
+            self._mirrors_for = None
 
     # --- ubicación (GeoIP) -------------------------------------------------------------------
 
@@ -112,6 +133,7 @@ class IsoInstallApp(App):
         region = self.panels[1]
         if region.is_mounted:
             region.load(self.cfg)
+        self.prefetch_mirrors()
 
     def use_geo_language(self) -> None:
         g = self.geo
@@ -127,7 +149,7 @@ class IsoInstallApp(App):
         sw = self.cfg.software if self.cfg.software is not None else self.catalog.defaults()
         multilib = "multilib" in self.catalog.resolve(sw)[2]
         return choose_drivers(self.hw.pci, self.hw.cpu_vendor, self.hw.laptop, multilib,
-                              nvidia or self.cfg.nvidia_driver)
+                              nvidia or self.cfg.nvidia_driver, self.cfg.kernel)
 
     def build_plan(self) -> Plan:
         scripts = sorted(str(p) for p in POST_DIR.glob("*.sh")) if POST_DIR.is_dir() else []
@@ -177,6 +199,7 @@ class IsoInstallApp(App):
         sb.highlighted = self.index
 
     def _go(self, index: int) -> None:
+        self.prefetch_mirrors()                  # por si se acaba de elegir otro país
         self.index = index
         self.reached = max(self.reached, index)
         panel = self.panels[index]

@@ -55,7 +55,7 @@ def test_auto_btrfs_uefi_grub_snapshots():
     assert "subvol=@snapshots /dev/nvme0n1p2 /mnt/.snapshots" in text
     assert "--efi-directory=/efi" in text and "--bootloader-id=midistro" in text
     assert "--removable" in text
-    for pkg in ("snapper", "grub-btrfs", "nvidia-open-dkms", "amd-ucode", "plasma-meta", "brave-bin"):
+    for pkg in ("snapper", "grub-btrfs", "nvidia-open", "amd-ucode", "plasma-meta", "brave-bin"):
         assert pkg in plan.packages
     assert "plasmalogin" in plan.services and "grub-btrfsd" in plan.services
     # la raíz se monta antes que los demás subvolúmenes
@@ -241,7 +241,7 @@ def test_hybrid_laptop_broadcom():
     pci = parse_lspci('00:02.0 "0300" "8086" "9bc4"\n01:00.0 "0302" "10de" "1f99"\n'
                       '02:00.0 "0280" "14e4" "43b1"')
     d = choose_drivers(pci, "intel", laptop=True, multilib=False)
-    for pkg in ("vulkan-intel", "nvidia-open-dkms", "nvidia-prime", "broadcom-wl-dkms",
+    for pkg in ("vulkan-intel", "nvidia-open", "nvidia-prime", "broadcom-wl-dkms",
                 "thermald", "xf86-input-libinput", "sof-firmware"):
         assert pkg in d.packages
     assert "lib32-nvidia-utils" not in d.packages
@@ -340,3 +340,56 @@ def test_plasma_dark_by_default():
     assert files["/etc/xdg/kdeglobals"] == "[KDE]\nLookAndFeelPackage=org.kde.breezedark.desktop\n"
     c.desktop = "xfce"
     assert "/etc/xdg/kdeglobals" not in flat(build_plan(c, hw(), PROFILES, CATALOG))
+
+
+# --- instalación más rápida ----------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("kernel, module", [("linux", "nvidia-open"), ("linux-lts", "nvidia-open-lts"),
+                                            ("linux-zen", "nvidia-open-dkms")])
+def test_nvidia_prebuilt_module_and_headers_only_with_dkms(kernel, module):
+    plan = build_plan(cfg(kernel=kernel), hw(), PROFILES, CATALOG)
+    assert module in plan.packages and plan.packages.count(module) == 1
+    dkms = module.endswith("-dkms")
+    assert (f"{kernel}-headers" in plan.packages) == dkms
+
+
+def test_no_headers_without_dkms_and_initramfs_made_once():
+    amd = Hardware(uefi=True, cpu_vendor="amd", pci=[PciDevice("0300", "1002", "73bf")],
+                   disks=hw().disks)
+    plan = build_plan(cfg(), amd, PROFILES, CATALOG)
+    assert "linux-headers" not in plan.packages
+    assert ("arch-chroot", "/mnt", "mkinitcpio", "-P") not in argvs(plan)   # ya lo hizo pacstrap
+    nvidia = build_plan(cfg(), hw(), PROFILES, CATALOG)                       # quita el hook kms
+    assert argvs(nvidia).count(("arch-chroot", "/mnt", "mkinitcpio", "-P")) == 1
+
+
+def test_vconsole_is_written_before_pacstrap_and_cache_is_emptied():
+    plan = build_plan(cfg(), hw(), PROFILES, CATALOG)
+    text = flat(plan)
+    assert text.index("escribir /mnt/etc/vconsole.conf") < text.index("pacstrap -K /mnt")
+    assert text.count("/mnt/etc/vconsole.conf") == 1
+    finish = next(s for s in plan.steps if s.key == "finish")
+    assert finish.actions[0].argv[:2] == ("find", "/mnt/var/cache/pacman/pkg")
+
+
+def test_mirrors_reuse_a_fresh_measurement_for_the_same_country(tmp_path, monkeypatch):
+    from isoinstall.backend import mirrors
+    monkeypatch.setattr(mirrors, "STATE", tmp_path / "state.json")
+    monkeypatch.setattr(mirrors, "LOCK", tmp_path / "lock")
+    calls = []
+    monkeypatch.setattr(mirrors, "_measure", lambda c: calls.append(c) or 0)
+    mirrors.live("Spain", reuse=True)                          # sin medición previa: mide
+    assert calls == ["Spain"]
+    (tmp_path / "state.json").write_text(json.dumps({"country": "Spain", "time": __import__("time").time(),
+                                                     "parallel": 8, "scope": "country"}))
+    mirrors.live("Spain", reuse=True)                          # reciente y del mismo país: no
+    mirrors.live("France", reuse=True)                         # otro país: sí
+    mirrors.live("Spain")                                      # sin --reuse: siempre
+    assert calls == ["Spain", "France", "Spain"]
+    assert not mirrors.fresh_state("Spain", now=__import__("time").time() + mirrors.REUSE_SECONDS + 1)
+
+
+def test_prepare_step_reuses_the_background_measurement():
+    plan = build_plan(cfg(mirror_country="Spain"), hw(), PROFILES, CATALOG)
+    assert ("python3", "-m", "isoinstall.backend.mirrors", "live", "--reuse", "Spain") in argvs(plan)
