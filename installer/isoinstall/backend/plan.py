@@ -75,7 +75,7 @@ def build_plan(cfg: InstallConfig, hw: Hardware, profiles: dict[str, DesktopProf
         _fstab_step(lay),
         _locale_step(cfg),
         _users_step(cfg),
-        _system_step(cfg, sw_repos, drivers, hw.laptop, catalog.mime_defaults(selected)),
+        _system_step(cfg, sw_repos, drivers, hw.laptop, catalog.mime_defaults(selected), packages),
         _bootloader_step(cfg, hw, lay, drivers.kernel_params),
     ]
     if cfg.disk.snapshots:
@@ -194,8 +194,18 @@ def _set_password(user: str, password: str, password_hash: str) -> Cmd:
     return chroot("chpasswd", stdin=f"{user}:{password}\n", secret_stdin=True)
 
 
+# Starship pinta el prompt de todas las terminales del sistema (bash, zsh y fish).
+STARSHIP_INIT = {
+    "/etc/bash.bashrc": '\n# Prompt con Starship (ajústalo en ~/.config/starship.toml)\n'
+                        '[[ $- == *i* ]] && command -v starship >/dev/null && eval "$(starship init bash)"\n',
+    "/etc/zsh/zshrc": '\n# Prompt con Starship (ajústalo en ~/.config/starship.toml)\n'
+                      '[[ -o interactive ]] && (( $+commands[starship] )) && eval "$(starship init zsh)"\n',
+    "/etc/fish/conf.d/starship.fish": 'status is-interactive; and type -q starship; and starship init fish | source\n',
+}
+
+
 def _system_step(cfg: InstallConfig, repos: list[str], drivers: DriverPlan, laptop: bool,
-                 mime: dict[str, str]) -> Step:
+                 mime: dict[str, str], packages: list[str] | None = None) -> Step:
     step = Step("system", "Ajustes del sistema")
     step.add(WriteFile("/etc/systemd/zram-generator.conf",
                        "[zram0]\nzram-size = min(ram / 2, 8192)\ncompression-algorithm = zstd\n")
@@ -211,6 +221,12 @@ def _system_step(cfg: InstallConfig, repos: list[str], drivers: DriverPlan, lapt
     if mime:
         step.add(WriteFile("/etc/xdg/mimeapps.list", "[Default Applications]\n"
                            + "".join(f"{k}={v}\n" for k, v in mime.items())))
+    if "starship" in (packages or []):
+        shells = {"/etc/bash.bashrc": True, "/etc/zsh/zshrc": "zsh" in packages,
+                  "/etc/fish/conf.d/starship.fish": "fish" in packages}
+        for path, wanted in shells.items():
+            if wanted:
+                step.add(WriteFile(path, STARSHIP_INIT[path], append=path.endswith("rc")))
     step.add(chroot("mkinitcpio", "-P"))
     return step
 

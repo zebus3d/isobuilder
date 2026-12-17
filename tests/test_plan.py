@@ -264,3 +264,15 @@ def test_yay_only_when_something_comes_from_aur():
     old = hw()
     old.pci = [PciDevice("0300", "10de", "1c03")]
     assert "yay-bin" in build_plan(cfg(software=[]), old, PROFILES, CATALOG).packages
+
+
+def test_default_software_and_starship():
+    plan = build_plan(cfg(), hw(), PROFILES, CATALOG)
+    for pkg in ("discord", "telegram-desktop", "keepassxc", "fastfetch", "neovim", "nmap", "wget", "curl",
+                "qbittorrent", "brave-bin", "firewalld", "starship", "dolphin", "plasma-meta"):
+        assert pkg in plan.packages, pkg
+    assert "libreoffice-fresh" not in plan.packages and "ufw" not in plan.packages
+    assert "firewalld" in plan.services
+    writes = {a.path: a for s in plan.steps for a in s.actions if isinstance(a, WriteFile)}
+    assert "starship init bash" in writes["/etc/bash.bashrc"].content and writes["/etc/bash.bashrc"].append
+    assert "/etc/zsh/zshrc" not in writes          # bash por defecto: no se toca zsh

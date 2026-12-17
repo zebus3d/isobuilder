@@ -71,7 +71,7 @@ class InstallConfig:
     software: list[str] | None = None
     extra_packages: list[str] = field(default_factory=list)  # paquetes sueltos (búsqueda libre)
     services: list[str] = field(default_factory=list)
-    shell: Shell = "zsh"
+    shell: Shell = "bash"
 
     # Usuarios
     user: UserConfig = field(default_factory=UserConfig)

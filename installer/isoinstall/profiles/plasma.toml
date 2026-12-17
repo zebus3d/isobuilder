@@ -1,11 +1,11 @@
 name = "KDE Plasma"
-description = "Plasma limpio, como lo entrega KDE."
+description = "Plasma con lo básico, en Wayland."
 order = 10
 display_manager = "plasmalogin"
+# plasma-meta: escritorio completo, solo sesión Wayland, plasma-login-manager y cortafuegos en Preferencias.
 packages = [
-  "plasma-meta", "konsole", "dolphin", "kate", "ark", "spectacle",
-  "gwenview", "okular", "kcalc", "partitionmanager", "ffmpegthumbs", "kdegraphics-thumbnailers",
-  "xdg-desktop-portal-kde", "pipewire", "pipewire-pulse", "wireplumber",
+  "plasma-meta", "konsole", "dolphin", "ark", "ffmpegthumbs", "kdegraphics-thumbnailers",
+  "xdg-desktop-portal-kde", "pipewire", "pipewire-pulse", "pipewire-alsa", "wireplumber",
   "noto-fonts", "noto-fonts-emoji", "noto-fonts-cjk", "bluez", "bluez-utils",
 ]
 services = ["bluetooth"]

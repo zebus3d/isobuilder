@@ -30,7 +30,7 @@ class SystemStep(StepPanel):
                       ("systemd-boot (solo UEFI, sencillo y rápido)", "systemd-boot")],
                      id="bootloader", allow_blank=False)
         yield field_label("Shell del usuario")
-        yield Select([("zsh", "zsh"), ("bash", "bash"), ("fish", "fish")], id="shell", allow_blank=False)
+        yield Select([("bash", "bash"), ("zsh", "zsh"), ("fish", "fish")], id="shell", allow_blank=False)
         yield Static("Drivers", classes="section")
         with Horizontal(classes="row"):
             yield Switch(id="drivers")
