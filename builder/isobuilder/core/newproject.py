@@ -11,6 +11,9 @@ from . import hostinfo
 from .project import TEMPLATE, ProjectError, load_project, make_id
 from .tomlwrite import save_project
 
+DEFAULT_LOCALE = "es_ES.UTF-8"   # español de España
+DEFAULT_TIMEZONE = "Europe/Madrid"
+DEFAULT_COUNTRY = "Spain"         # servidores de descarga
 DEFAULT_KEYMAP = "es"      # consola: español de España
 DEFAULT_XKB = "es"         # escritorio: español de España
 
@@ -33,9 +36,10 @@ def create_project(dest: Path, name: str, host: hostinfo.HostLocale | None = Non
     (dest / ".gitignore").write_text("work/\nout/\n")
     if host is not None:
         p = load_project(toml)
-        # El teclado no se copia: por defecto es el español de España (es), en la ISO y al instalar.
+        # Por defecto todo es de España (idioma, teclado, hora y servidores); de este ordenador
+        # solo se copia lo que no contradiga eso. El botón «Usar los de este ordenador» copia el resto.
         p.live_keymap, p.live_xkb_layout = DEFAULT_KEYMAP, DEFAULT_XKB
-        p.installer_defaults.update(locale=host.locale, keymap=DEFAULT_KEYMAP, xkb_layout=DEFAULT_XKB,
-                                    timezone=host.timezone, mirror_country=host.mirror_country)
+        p.installer_defaults.update(locale=DEFAULT_LOCALE, keymap=DEFAULT_KEYMAP, xkb_layout=DEFAULT_XKB,
+                                    timezone=DEFAULT_TIMEZONE, mirror_country=DEFAULT_COUNTRY)
         save_project(p)
     return toml

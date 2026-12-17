@@ -178,7 +178,7 @@ def test_project_and_catalog_roundtrip(project):
     assert back.item("steam").repos == ["multilib"] and back.item("brave").aur
 
 
-def test_new_project_keyboard_is_spain(tmp_path):
+def test_new_project_defaults_are_spain(tmp_path):
     from isobuilder.core.hostinfo import HostLocale
     from isobuilder.core.newproject import create_project
     host = HostLocale(locale="es_PY.UTF-8", keymap="la-latin1", xkb_layout="latam",
@@ -186,4 +186,6 @@ def test_new_project_keyboard_is_spain(tmp_path):
     p = load_project(create_project(tmp_path / "d", "Mi Distro", host))
     assert (p.live_keymap, p.live_xkb_layout) == ("es", "es")
     assert p.installer_defaults["keymap"] == "es" and p.installer_defaults["xkb_layout"] == "es"
-    assert p.installer_defaults["locale"] == "es_PY.UTF-8"
+    assert p.installer_defaults["locale"] == "es_ES.UTF-8"
+    assert p.installer_defaults["timezone"] == "Europe/Madrid"
+    assert p.installer_defaults["mirror_country"] == "Spain"

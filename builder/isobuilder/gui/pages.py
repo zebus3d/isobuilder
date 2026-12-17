@@ -149,8 +149,8 @@ class ProjectPage(Page):
         self.body.addLayout(form)
         row = QHBoxLayout()
         row.addWidget(button("Usar los de este ordenador",
-                             "Copia el idioma y la zona horaria que tienes ahora en este\n"
-                             "ordenador. El teclado no se toca (español de España).", slot=self._use_host))
+                             "Copia el idioma, la zona horaria y el país de descargas que tienes\n"
+                             "ahora en este ordenador. El teclado no se toca (español de España).", slot=self._use_host))
         row.addStretch(1)
         self.body.addLayout(row)
 

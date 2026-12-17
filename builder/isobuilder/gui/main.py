@@ -78,8 +78,8 @@ class WelcomePage(QWidget):
                              slot=window.open_dialog))
         row.addStretch(1)
         lay.addLayout(row)
-        lay.addWidget(label("El idioma y la zona horaria se copian de este ordenador y el teclado es el español "
-                            "de España; podrás cambiarlos en el paso 1.", "Help"))
+        lay.addWidget(label("Viene en español de España (idioma, teclado y hora de Madrid); "
+                            "podrás cambiarlo en el paso 1.", "Help"))
         outer.addStretch(1)
         h = QHBoxLayout()
         h.addStretch(1)
@@ -112,7 +112,7 @@ class WelcomePage(QWidget):
         if not name:
             return
         try:
-            toml = create_project(self._target(), name, hostinfo.detect())
+            toml = create_project(self._target(), name, hostinfo.HostLocale())
         except ProjectError as exc:
             QMessageBox.warning(self, "No se pudo crear", str(exc))
             return
