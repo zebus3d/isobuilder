@@ -5,6 +5,7 @@ from rich.text import Text
 from textual.app import ComposeResult
 from textual.widgets import Static
 
+from ..keys import key_name
 from ..backend.hardware import human_size
 from ..backend.sysdata import memory_bytes
 from .base import StepPanel
@@ -19,7 +20,8 @@ ROADMAP = [
 ]
 
 KEYS = [("Tab", "pasar al siguiente control"), ("Intro", "aceptar / elegir"),
-        ("Ctrl+N", "siguiente paso"), ("Ctrl+B", "paso anterior"), ("Ctrl+Q", "salir sin instalar")]
+        (key_name("Continuar"), "continuar al siguiente paso"), (key_name("Atrás"), "paso anterior"),
+        (key_name("Salir"), "salir sin instalar")]
 
 
 def grid(title: str = "") -> Table:

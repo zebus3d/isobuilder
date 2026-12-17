@@ -1,7 +1,7 @@
 """Pantalla de instalación: un panel tranquilo con el paso actual y el progreso.
 
 Los comandos y su salida (lo que interesa a quien sabe) quedan detrás de «Ver detalles
-técnicos» (Ctrl+L); a quien instala le basta con saber en qué paso va y cuánto falta.
+técnicos» (Alt+D); a quien instala le basta con saber en qué paso va y cuánto falta.
 """
 
 from __future__ import annotations
@@ -17,6 +17,7 @@ from textual.screen import Screen
 from textual.widgets import Button, Footer, OptionList, ProgressBar, RichLog, Static
 from textual.widgets.option_list import Option
 
+from ..keys import hotkey, underline_initial
 from ..backend.plan import Plan
 from ..backend.runner import Event, Executor, StepFailed, copy_log_to_target
 
@@ -33,7 +34,7 @@ TIPS = [
 
 
 class InstallScreen(Screen):
-    BINDINGS = [("ctrl+l", "toggle_log", "Detalles técnicos")]
+    BINDINGS = [hotkey("Detalles técnicos", "toggle_log")]
 
     def __init__(self, plan: Plan, dry_run: bool) -> None:
         super().__init__()
@@ -66,7 +67,7 @@ class InstallScreen(Screen):
             yield Button("Ver detalles técnicos", id="toggle-log")
             yield Static("", id="nav-spacer")
             yield Button("Abrir una terminal", id="shell")
-            yield Button("Salir del instalador", id="quit")
+            yield Button(underline_initial("Salir del instalador"), id="quit")
             yield Button("Apagar", id="poweroff")
             yield Button("Reiniciar ahora", id="reboot", variant="primary")
         yield Footer()

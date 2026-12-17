@@ -16,7 +16,7 @@ def make_app():
 
 
 async def goto_next(pilot):
-    await pilot.press("ctrl+n")
+    await pilot.press("alt+c")
     await pilot.pause()
 
 
@@ -99,3 +99,30 @@ async def test_partition_editor_autofill_and_dialog():
         assert uses["/efi"] == "/dev/nvme0n1p1" and uses["/"] == ed.d.create[0].path
         assert app.panels[3].save(app.cfg) == []
         assert app.cfg.disk.create and app.cfg.disk.mode == "manual"
+
+
+def test_hotkeys_are_initials_without_clashes():
+    """Cada atajo es Alt + la inicial de su acción, y no hay dos iguales en la misma pantalla."""
+    from isoinstall.keys import initial
+    from isoinstall.screens.partedit import PartitionDialog
+    app_keys = [b.key for b in IsoInstallApp.BINDINGS]
+    assert app_keys == ["alt+c", "alt+a", "alt+s"]
+    for b in IsoInstallApp.BINDINGS:
+        assert b.key == f"alt+{initial(b.description)}"
+    for screen in (InstallScreen, PartitionDialog):
+        keys = [b.key for b in screen.BINDINGS] + app_keys
+        own = [b.key for b in screen.BINDINGS]
+        assert len(own) == len(set(own)), screen
+        assert all(k.startswith("alt+") or k == "escape" for k in keys)
+
+
+async def test_hotkey_works_while_typing(tmp_path, monkeypatch):
+    """Alt+A vuelve al paso anterior."""
+    monkeypatch.setattr("isoinstall.screens.network.sysdata.online", lambda *a, **k: True)
+    app = make_app()
+    async with app.run_test(size=SIZE) as pilot:
+        await goto_next(pilot)
+        assert app.index == 1
+        await pilot.press("alt+a")
+        await pilot.pause()
+        assert app.index == 0

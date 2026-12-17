@@ -16,7 +16,7 @@ import sys
 from pathlib import Path
 
 from textual.app import App, ComposeResult
-from textual.binding import Binding
+from .keys import hotkey, underline_initial
 from textual.containers import Horizontal, Vertical
 from textual.theme import Theme
 from textual.widgets import Button, ContentSwitcher, Footer, OptionList, Static
@@ -62,8 +62,8 @@ class IsoInstallApp(App):
     # Terminal estrecha (< 100 columnas): sin menú lateral y con menos margen (theme.tcss).
     HORIZONTAL_BREAKPOINTS = [(0, "-narrow"), (100, "-wide")]
     VERTICAL_BREAKPOINTS = [(0, "-short"), (30, "-tall")]
-    BINDINGS = [Binding("ctrl+n", "next", "Siguiente"), Binding("ctrl+b", "back", "Atrás"),
-                Binding("ctrl+q", "quit", "Salir", priority=True)]
+    BINDINGS = [hotkey("Continuar", "next"), hotkey("Atrás", "back"),
+                hotkey("Salir", "quit", priority=True)]
 
     def __init__(self, cfg: InstallConfig, hw: hardware.Hardware, catalog: Catalog, dry_run: bool,
                  project: dict, detect_location: bool = False) -> None:
@@ -145,7 +145,7 @@ class IsoInstallApp(App):
                 with ContentSwitcher(initial=self.panels[0].id, id="switcher"):
                     yield from self.panels
         with Horizontal(id="nav"):
-            yield Button("← Atrás", id="back")
+            yield Button(f"← {underline_initial('Atrás')}", id="back")
             yield Static("", id="nav-spacer")
             yield Button("Siguiente", id="next", variant="primary")
         yield Footer()

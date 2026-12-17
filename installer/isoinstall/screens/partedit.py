@@ -18,6 +18,7 @@ from textual.message import Message
 from textual.screen import ModalScreen
 from textual.widgets import Button, DataTable, Input, Select, Static, Switch
 
+from ..keys import hotkey
 from ..backend import partedit as pe
 from ..backend.config import DiskConfig
 from ..backend.hardware import GIB, MIB, Disk, detect_disks, human_size
@@ -51,7 +52,8 @@ def region_name(r: pe.Region, disk: Disk) -> str:
 class PartitionDialog(ModalScreen):
     """Crear una partición en un hueco, o decir para qué se usa una que ya existe."""
 
-    BINDINGS = [Binding("escape", "dismiss_none", "Cancelar")]
+    BINDINGS = [Binding("escape", "dismiss_none", "Cancelar", key_display="Esc"),
+                hotkey("Cancelar", "dismiss_none", show=False)]
 
     def __init__(self, region: pe.Region, disk: Disk, default_fs: str) -> None:
         super().__init__()
