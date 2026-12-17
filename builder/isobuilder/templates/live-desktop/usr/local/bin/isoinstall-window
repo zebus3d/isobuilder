@@ -36,24 +36,55 @@ except Exception:
 ' 2>/dev/null)
 [[ $cols =~ ^[0-9]+$ && $rows =~ ^[0-9]+$ && $font =~ ^[0-9]+$ ]] || { cols=132; rows=40; font=11; }
 
-# Script de KWin que centra la ventana del instalador en cuanto aparece (kitty: clase isoinstall;
-# konsole de respaldo: el título lleva «isoinstall»). Se descarga al cerrar el instalador.
+# Script de KWin que centra la ventana del instalador en cuanto aparece y otra vez si cambia la
+# pantalla (kitty: clase isoinstall; konsole de respaldo: el título lleva «isoinstall»). Se descarga al cerrar el instalador.
 kwin_script=isoinstall-place
 kwin() { dbus-send --session --print-reply --dest=org.kde.KWin /Scripting "org.kde.kwin.Scripting.$@" >/dev/null 2>&1; }
 js=$(mktemp --suffix=.js)
 cat >"$js" <<'JS'
-function place(w) {
-    if (!w || !w.normalWindow) return;
-    if (w.resourceClass != "isoinstall" && String(w.caption).indexOf("isoinstall") < 0) return;
-    if (w.fullScreen) w.fullScreen = false;
-    w.setMaximize(false, false);
+// Se vuelve a colocar si cambia la pantalla (virt-manager ajusta la resolución de la VM al
+// tamaño de su ventana poco después de arrancar) o si kitty se redimensiona solo al cargar la
+// letra (así llegaba a tocar el panel). Cuando la persona la mueve o la cambia de tamaño, se deja.
+var managed = [];
+function isInstaller(w) {
+    return w && w.normalWindow &&
+        (w.resourceClass == "isoinstall" || String(w.caption).indexOf("isoinstall") >= 0);
+}
+function target(w) {
     var a = workspace.clientArea(KWin.MaximizeArea, w);
     var h = Math.round(a.height * 0.92);
     var wd = Math.round(Math.min(a.width * 0.90, h * 1.4));
-    w.frameGeometry = {x: Math.round(a.x + (a.width - wd) / 2), y: Math.round(a.y + (a.height - h) / 2),
-                       width: wd, height: h};
+    return {x: Math.round(a.x + (a.width - wd) / 2), y: Math.round(a.y + (a.height - h) / 2),
+            width: wd, height: h};
 }
-workspace.windowAdded.connect(place);
+function place(w) {
+    var t = target(w), g = w.frameGeometry;
+    if (g.x != t.x || g.y != t.y || g.width != t.width || g.height != t.height)
+        w.frameGeometry = t;
+}
+function adopt(w) {
+    if (!isInstaller(w)) return;
+    if (w.fullScreen) w.fullScreen = false;     // antes de escuchar: estas señales la sueltan
+    w.setMaximize(false, false);
+    var selfResizes = 0;      // tope: si el cliente insiste en su tamaño, no pelear en bucle
+    function release() { managed = managed.filter(function (m) { return m !== w; }); }
+    managed.push(w);
+    w.interactiveMoveResizeStarted.connect(release);
+    w.maximizedChanged.connect(release);
+    w.fullScreenChanged.connect(release);
+    w.closed.connect(release);
+    w.frameGeometryChanged.connect(function () {
+        if (managed.indexOf(w) >= 0 && !w.move && !w.resize && selfResizes < 5) {
+            selfResizes++;
+            place(w);
+        }
+    });
+    place(w);
+}
+function replaceAll() { managed.forEach(place); }
+workspace.windowAdded.connect(adopt);
+workspace.screensChanged.connect(replaceAll);
+workspace.virtualScreenGeometryChanged.connect(replaceAll);
 JS
 kwin unloadScript "string:$kwin_script"
 kwin loadScript "string:$js" "string:$kwin_script" && kwin start

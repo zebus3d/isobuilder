@@ -10,14 +10,27 @@ from __future__ import annotations
 
 import shutil
 import subprocess
+import uuid
 from pathlib import Path
 
 URI = "qemu:///session"
 VM_GSETTINGS = ("org.virt-manager.virt-manager.connections", "uris")
 
 
+# Resolución de arranque de la pantalla virtio (la de QEMU por defecto es 1280×800, que virt-manager
+# estira y se ve grande y borrosa). Con virt-manager ajustando la VM a la ventana (resize_guest_in_
+# virt_manager) cambia sola al tamaño de la ventana en cuanto el escritorio live arranca.
+START_RESOLUTION = (1920, 1080)
+
+
 def domain_name(distro_id: str) -> str:
     return f"isobuilder-{distro_id}"
+
+
+def domain_uuid(name: str) -> str:
+    """Siempre la misma para la misma VM: virt-manager guarda sus ajustes por VM (tamaño de la
+    ventana, ajustar la VM a la ventana) con su UUID, y la VM se redefine en cada prueba."""
+    return str(uuid.uuid5(uuid.NAMESPACE_URL, f"isobuilder:{name}"))
 
 
 def libvirt_available() -> bool:
@@ -50,7 +63,8 @@ def virt_install_command(name: str, iso: Path, disk: Path, bios: bool, gl: bool,
                          rendernode: str | None = None) -> list[str]:
     """Lo mismo que la VM de qemu (4 GB, 4 núcleos, disco virtio, ratón de tableta), con la ISO
     primero en el arranque. UEFI sin Secure Boot: la ISO de archiso no está firmada."""
-    cmd = ["virt-install", "--connect", URI, "--name", name, "--memory", str(memory_mib),
+    cmd = ["virt-install", "--connect", URI, "--name", name, "--uuid", domain_uuid(name),
+           "--memory", str(memory_mib),
            "--vcpus", str(cpus), "--cpu", "host-passthrough", "--osinfo", "archlinux",
            "--disk", f"path={iso},device=cdrom,readonly=on,boot.order=1",
            "--disk", f"path={disk},format=qcow2,bus=virtio,boot.order=2",
@@ -64,7 +78,10 @@ def virt_install_command(name: str, iso: Path, disk: Path, bios: bool, gl: bool,
         cmd += ["--boot", "bootmenu.enable=on"]
     if gl:
         node = f",gl.rendernode={rendernode}" if rendernode else ""
-        cmd += ["--graphics", f"spice,gl.enable=yes{node},listen=none", "--video", "virtio,accel3d=yes"]
+        x, y = START_RESOLUTION
+        cmd += ["--graphics", f"spice,gl.enable=yes{node},listen=none", "--video", "virtio,accel3d=yes",
+                "--xml", f"./devices/video/model/resolution/@x={x}",
+                "--xml", f"./devices/video/model/resolution/@y={y}"]
     else:
         cmd += ["--graphics", "spice", "--video", "vga"]
     return cmd
@@ -97,6 +114,18 @@ def add_to_virt_manager() -> None:
     subprocess.run(["gsettings", "set", schema, key, value], capture_output=True, timeout=10)
 
 
+def resize_guest_in_virt_manager(name: str) -> None:
+    """«Vista → Escalar la pantalla → Ajustar la VM a la ventana» activado para esta VM: el
+    escritorio live toma la resolución real de la ventana en vez de verse estirado. Necesita
+    spice-vdagent en la ISO (el canal del agente conectado); el cambio de modo lo hace virtio-gpu."""
+    path = f"/org/virt-manager/virt-manager/vms/{domain_uuid(name).replace('-', '')}/"
+    try:
+        subprocess.run(["gsettings", "set", f"org.virt-manager.virt-manager.vm:{path}",
+                        "resize-guest", "1"], capture_output=True, timeout=10)
+    except (OSError, subprocess.TimeoutExpired):
+        pass
+
+
 def start(distro_id: str, iso: Path, disk: Path, bios: bool, gl: bool) -> tuple[bool, str]:
     """Define la VM de nuevo (la ISO o las opciones pueden haber cambiado), la arranca y abre su
     pantalla en virt-manager. Devuelve (ok, mensaje)."""
@@ -110,6 +139,7 @@ def start(distro_id: str, iso: Path, disk: Path, bios: bool, gl: bool) -> tuple[
         lines = (r.stderr or r.stdout).strip().splitlines()
         return False, lines[-1] if lines else "virt-install falló"
     add_to_virt_manager()
+    resize_guest_in_virt_manager(name)
     if shutil.which("virt-manager"):
         subprocess.Popen(["virt-manager", "--connect", URI, "--show-domain-console", name],
                          start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)

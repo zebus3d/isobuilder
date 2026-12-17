@@ -30,6 +30,9 @@ LIVE_DESKTOP_PACKAGES = [
     "plasma-desktop", "kscreen", "breeze", "breeze-gtk", "polkit-kde-agent", "xdg-desktop-portal-kde",
     "xdg-user-dirs", "dolphin", "kio-admin", "konsole", "kate", "ark", "sudo",
     "gparted", "xorg-xhost",       # gparted se abre como root por pkexec; en Wayland necesita xhost
+    # En una VM con SPICE (virt-manager): sin el agente, virt-manager no puede ajustar la
+    # resolución del live al tamaño de su ventana. udev lo arranca solo si existe el canal.
+    "spice-vdagent",
 ]
 EXEC_FILES = ["/usr/local/bin/isoinstall-launch"]
 DESKTOP_EXEC_FILES = ["/usr/local/bin/isoinstall-getty", "/usr/local/bin/isoinstall-session",

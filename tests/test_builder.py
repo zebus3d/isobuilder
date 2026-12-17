@@ -351,3 +351,14 @@ def test_vm_gl_uses_desktop_gpu(tmp_path):
                                   rendernode="/dev/dri/renderD128")
     assert "spice,gl.enable=yes,gl.rendernode=/dev/dri/renderD128,listen=none" in cmd
     assert vm.display_render_node(tmp_path / "nada") is None
+
+
+def test_vm_stable_uuid_and_start_resolution():
+    """La VM se redefine en cada prueba con la misma UUID (virt-manager guarda por UUID el
+    «ajustar la VM a la ventana») y arranca a 1920×1080, no a los 1280×800 de QEMU."""
+    from pathlib import Path
+    from isobuilder.core import vm
+    cmd = vm.virt_install_command("isobuilder-x", Path("/h/x.iso"), Path("/h/t.qcow2"), bios=False, gl=True)
+    assert cmd[cmd.index("--uuid") + 1] == vm.domain_uuid("isobuilder-x") == vm.domain_uuid("isobuilder-x")
+    assert vm.domain_uuid("isobuilder-x") != vm.domain_uuid("isobuilder-y")
+    assert "./devices/video/model/resolution/@x=1920" in cmd
