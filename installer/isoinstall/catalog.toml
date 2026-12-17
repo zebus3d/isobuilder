@@ -123,6 +123,12 @@ packages = ["git"]
 default = true
 
 [[category.item]]
+id = "meld"
+name = "Meld"
+description = "Comparar y fusionar archivos y carpetas (también diferencias de git)"
+packages = ["meld"]
+
+[[category.item]]
 id = "neovim"
 name = "Neovim"
 description = "Editor de texto para la terminal"
@@ -135,6 +141,12 @@ name = "curl"
 description = "Descargar archivos desde la terminal"
 packages = ["curl"]
 default = true
+
+[[category.item]]
+id = "wget"
+name = "wget"
+description = "Otra forma de descargar archivos desde la terminal (la usan muchos tutoriales)"
+packages = ["wget"]
 
 [[category.item]]
 id = "nmap"
@@ -280,6 +292,12 @@ description = "Soporte de impresión (CUPS)"
 packages = ["cups", "cups-pdf", "system-config-printer"]
 services = ["cups"]
 default = true
+
+[[category.item]]
+id = "smb"
+name = "Carpetas de red (Samba/SMB)"
+description = "Conectar con un NAS (QNAP, Synology…) o carpetas compartidas de Windows: smb:// en Dolphin y montarlas con mount -t cifs o en fstab"
+packages = ["cifs-utils", "smbclient", "kio-fuse"]
 
 [[category.item]]
 id = "ssh"
