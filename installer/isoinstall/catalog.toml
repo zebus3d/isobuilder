@@ -89,6 +89,7 @@ id = "kcalc"
 name = "KCalc"
 description = "Calculadora"
 packages = ["kcalc"]
+default = true
 
 [[category.item]]
 id = "gparted"
@@ -147,6 +148,7 @@ id = "github-cli"
 name = "GitHub CLI"
 description = "Usar GitHub desde la terminal"
 packages = ["github-cli"]
+default = true
 
 [[category.item]]
 id = "python"
@@ -166,6 +168,12 @@ name = "Docker"
 description = "Contenedores"
 packages = ["docker", "docker-compose"]
 services = ["docker"]
+
+[[category.item]]
+id = "podman"
+name = "Podman"
+description = "Contenedores sin servicio ni root (compatible con Docker)"
+packages = ["podman", "podman-compose"]
 
 [[category]]
 id = "office"
@@ -234,6 +242,7 @@ id = "inkscape"
 name = "Inkscape"
 description = "Gráficos vectoriales"
 packages = ["inkscape"]
+default = true
 
 [[category]]
 id = "games"
@@ -270,6 +279,7 @@ name = "Impresoras"
 description = "Soporte de impresión (CUPS)"
 packages = ["cups", "cups-pdf", "system-config-printer"]
 services = ["cups"]
+default = true
 
 [[category.item]]
 id = "ssh"
