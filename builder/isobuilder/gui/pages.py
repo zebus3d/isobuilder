@@ -149,8 +149,8 @@ class ProjectPage(Page):
         self.body.addLayout(form)
         row = QHBoxLayout()
         row.addWidget(button("Usar los de este ordenador",
-                             "Copia el idioma, el teclado y la zona horaria que tienes ahora\n"
-                             "en este ordenador.", slot=self._use_host))
+                             "Copia el idioma y la zona horaria que tienes ahora en este\n"
+                             "ordenador. El teclado no se toca (español de España).", slot=self._use_host))
         row.addStretch(1)
         self.body.addLayout(row)
 
@@ -200,8 +200,7 @@ class ProjectPage(Page):
 
     def _use_host(self) -> None:
         h = hostinfo.detect()
-        for c, v in ((self.locale, h.locale), (self.xkb, h.xkb_layout), (self.timezone, h.timezone),
-                     (self.keymap, h.keymap), (self.country, h.mirror_country)):
+        for c, v in ((self.locale, h.locale), (self.timezone, h.timezone), (self.country, h.mirror_country)):
             set_combo(c, v)
 
     def load(self, p: Project) -> None:

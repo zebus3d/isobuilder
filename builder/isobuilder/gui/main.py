@@ -78,8 +78,8 @@ class WelcomePage(QWidget):
                              slot=window.open_dialog))
         row.addStretch(1)
         lay.addLayout(row)
-        lay.addWidget(label("El idioma, el teclado y la zona horaria se copian de este ordenador; "
-                            "podrás cambiarlos en el paso 1.", "Help"))
+        lay.addWidget(label("El idioma y la zona horaria se copian de este ordenador y el teclado es el español "
+                            "de España; podrás cambiarlos en el paso 1.", "Help"))
         outer.addStretch(1)
         h = QHBoxLayout()
         h.addStretch(1)
