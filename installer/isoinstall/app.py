@@ -1,0 +1,260 @@
+"""isoinstall: instalador en terminal (Textual) para las ISOs hechas con isobuilder.
+
+Uso:
+  isoinstall                       asistente (instalación real solo en la ISO live y como root)
+  isoinstall --dry-run             asistente sin tocar nada: muestra los comandos
+  isoinstall --demo                hardware simulado (para probar la interfaz en cualquier equipo)
+  isoinstall --config c.json       precarga las respuestas; con --yes instala sin preguntar
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sys
+from pathlib import Path
+
+from textual.app import App, ComposeResult
+from textual.binding import Binding
+from textual.containers import Horizontal, Vertical
+from textual.theme import Theme
+from textual.widgets import Button, ContentSwitcher, Footer, OptionList, Static
+from textual.widgets.option_list import Option
+
+from .backend import hardware
+from .backend.catalog import Catalog, load_catalog
+from .backend.config import InstallConfig
+from .backend.desktop import load_profiles
+from .backend.drivers import DriverPlan, choose_drivers
+from .backend.plan import Plan, build_plan
+from .screens.base import StepPanel
+from .screens.desktop import DesktopStep
+from .screens.disk import DiskStep
+from .screens.install import InstallScreen
+from .screens.network import NetworkStep
+from .screens.region import RegionStep
+from .screens.software import SoftwareStep
+from .screens.summary import SummaryStep
+from .screens.system import SystemStep
+from .screens.users import UsersStep
+from .screens.welcome import WelcomeStep
+
+PROJECT_FILE = Path("/etc/isoinstall/project.json")
+POST_DIR = Path("/etc/isoinstall/post.d")
+UI_MARKER = Path("/tmp/isoinstall.ui-started")
+STEPS: list[type[StepPanel]] = [WelcomeStep, RegionStep, NetworkStep, DiskStep, SystemStep,
+                                DesktopStep, SoftwareStep, UsersStep, SummaryStep]
+
+DEFAULT_THEME = {"primary": "#7aa2f7", "secondary": "#bb9af7", "accent": "#7dcfff",
+                 "foreground": "#c0caf5", "background": "#16161e", "surface": "#1f2335",
+                 "panel": "#292e42", "success": "#9ece6a", "warning": "#e0af68", "error": "#f7768e"}
+
+
+class IsoInstallApp(App):
+    CSS_PATH = "theme.tcss"
+    TITLE = "Instalador"
+    BINDINGS = [Binding("ctrl+n", "next", "Siguiente"), Binding("ctrl+b", "back", "Atrás"),
+                Binding("ctrl+q", "quit", "Salir", priority=True)]
+
+    def __init__(self, cfg: InstallConfig, hw: hardware.Hardware, catalog: Catalog, dry_run: bool,
+                 project: dict) -> None:
+        super().__init__()
+        self.cfg = cfg
+        self.hw = hw
+        self.catalog = catalog
+        self.profiles = load_profiles()
+        self.dry_run = dry_run
+        self.project = project
+        self.online = False
+        self.index = 0
+        self.reached = 0
+        self.panels = [cls() for cls in STEPS]
+
+    # --- estado común para los pasos ---------------------------------------------------------
+
+    def driver_preview(self, nvidia: str | None = None) -> DriverPlan:
+        sw = self.cfg.software if self.cfg.software is not None else self.catalog.defaults()
+        multilib = "multilib" in self.catalog.resolve(sw)[2]
+        return choose_drivers(self.hw.pci, self.hw.cpu_vendor, self.hw.laptop, multilib,
+                              nvidia or self.cfg.nvidia_driver)
+
+    def build_plan(self) -> Plan:
+        scripts = sorted(str(p) for p in POST_DIR.glob("*.sh")) if POST_DIR.is_dir() else []
+        return build_plan(self.cfg, self.hw, self.profiles, self.catalog, scripts)
+
+    # --- interfaz ------------------------------------------------------------------------------
+
+    def compose(self) -> ComposeResult:
+        yield Static(f" {self.cfg.distro_name} · Instalador"
+                     + ("   [reverse] MODO PRUEBA: no se toca ningún disco [/reverse]" if self.dry_run else ""),
+                     id="topbar")
+        with Horizontal(id="main"):
+            yield OptionList(id="sidebar")
+            with Vertical(id="content"):
+                with ContentSwitcher(initial=self.panels[0].id, id="switcher"):
+                    yield from self.panels
+        with Horizontal(id="nav"):
+            yield Button("Atrás", id="back")
+            yield Static("", id="nav-spacer")
+            yield Button("Siguiente", id="next", variant="primary")
+        yield Footer()
+
+    def on_mount(self) -> None:
+        self.register_theme(Theme(name="isobuilder", dark=True,
+                                  **{**DEFAULT_THEME, **self.project.get("theme", {})}))
+        self.theme = "isobuilder"
+        try:
+            UI_MARKER.touch()
+        except OSError:
+            pass
+        self._go(0)
+
+    def _render_sidebar(self) -> None:
+        sb = self.query_one("#sidebar", OptionList)
+        sb.clear_options()
+        for i, panel in enumerate(self.panels):
+            mark = "[green]✔[/green]" if i < self.reached and i != self.index else (
+                "[b]›[/b]" if i == self.index else " ")
+            sb.add_option(Option(f"{mark} {panel.TITLE}", id=str(i), disabled=i > self.reached))
+        sb.highlighted = self.index
+
+    def _go(self, index: int) -> None:
+        self.index = index
+        self.reached = max(self.reached, index)
+        panel = self.panels[index]
+        self.query_one("#switcher", ContentSwitcher).current = panel.id
+        panel.load(self.cfg)
+        panel.scroll_home(animate=False)
+        self.query_one("#back", Button).disabled = index == 0
+        last = index == len(self.panels) - 1
+        nxt = self.query_one("#next", Button)
+        nxt.label = ("Instalar (simulado)" if self.dry_run else "Instalar") if last else "Siguiente"
+        nxt.variant = "error" if last and not self.dry_run else "primary"
+        self._render_sidebar()
+
+    def _leave_current(self) -> bool:
+        errors = self.panels[self.index].save(self.cfg)
+        for e in errors:
+            self.notify(e, severity="error", timeout=8)
+        return not errors
+
+    def action_next(self) -> None:
+        if not self._leave_current():
+            return
+        if self.index == len(self.panels) - 1:
+            plan = self.panels[self.index].plan
+            self.push_screen(InstallScreen(plan, self.dry_run))
+            return
+        self._go(self.index + 1)
+
+    def action_back(self) -> None:
+        if self.index > 0:
+            self.panels[self.index].save(self.cfg)  # guarda lo escrito, aunque tenga errores
+            self._go(self.index - 1)
+
+    def on_button_pressed(self, event: Button.Pressed) -> None:
+        if event.button.id == "next":
+            self.action_next()
+        elif event.button.id == "back":
+            self.action_back()
+
+    def on_option_list_option_selected(self, event: OptionList.OptionSelected) -> None:
+        if event.option_list.id != "sidebar":
+            return
+        target = int(event.option.id)
+        if target == self.index or target > self.reached:
+            return
+        if target > self.index and not self._leave_current():
+            return
+        if target < self.index:
+            self.panels[self.index].save(self.cfg)
+        self._go(target)
+
+
+# --- arranque ----------------------------------------------------------------------------------
+
+
+def load_project() -> dict:
+    try:
+        return json.loads(PROJECT_FILE.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+def initial_config(project: dict) -> InstallConfig:
+    cfg = InstallConfig()
+    cfg.distro_name = project.get("distro_name", cfg.distro_name)
+    cfg.distro_id = project.get("distro_id", cfg.distro_id)
+    cfg.hostname = project.get("distro_id", cfg.hostname)
+    cfg.local_repo = project.get("local_repo", "")
+    for key, value in project.get("defaults", {}).items():
+        if hasattr(cfg, key) and not key.startswith("disk"):
+            setattr(cfg, key, value)
+    return cfg
+
+
+def demo_hardware() -> hardware.Hardware:
+    from .backend.drivers import PciDevice
+    from .backend.hardware import ESP_GUID, GIB, Disk, Partition, largest_gap
+    parts = [Partition("/dev/nvme0n1p1", 1, 2048, 204800, ESP_GUID, "1111", "vfat", "SYSTEM"),
+             Partition("/dev/nvme0n1p2", 2, 206848, 32768, "e3c9e316-0b5c-4db8-817d-f92df00215ae"),
+             Partition("/dev/nvme0n1p3", 3, 239616, 400 * GIB // 512, "ebd0a0a2-b9e5-4433-87c0-68b6b72699c7",
+                       "3333", "ntfs", "Windows")]
+    win = Disk("/dev/nvme0n1", 1000 * GIB, "Samsung SSD 990 PRO 1TB", table="gpt", partitions=parts,
+               largest_free=largest_gap(parts, 2048, 1000 * GIB // 512 - 34))
+    empty = Disk("/dev/sda", 500 * GIB, "Crucial MX500", largest_free=(2048, 500 * GIB // 512 - 4096))
+    return hardware.Hardware(uefi=True, cpu_vendor="intel", gpus=["intel", "nvidia"],
+                             pci=[PciDevice("0300", "8086", "a7a0"), PciDevice("0302", "10de", "2820"),
+                                  PciDevice("0280", "8086", "51f1")],
+                             laptop=True, disks=[win, empty])
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(prog="isoinstall", description="Instalador de la distro")
+    ap.add_argument("--dry-run", action="store_true", help="no ejecutar nada, solo mostrar")
+    ap.add_argument("--demo", action="store_true", help="hardware simulado (implica --dry-run)")
+    ap.add_argument("--config", help="JSON con las respuestas (exportado desde el resumen)")
+    ap.add_argument("--yes", action="store_true", help="con --config: instalar sin interfaz")
+    args = ap.parse_args(argv)
+
+    project = load_project()
+    cfg = InstallConfig.load(args.config) if args.config else initial_config(project)
+    catalog = load_catalog()
+    hw = demo_hardware() if args.demo else hardware.detect()
+
+    live = Path("/run/archiso").is_dir()
+    dry_run = args.dry_run or args.demo or not (live and os.geteuid() == 0)
+    if not dry_run and not live:  # pragma: no cover - defensa extra
+        dry_run = True
+
+    if args.config and args.yes:
+        return _unattended(cfg, hw, catalog, dry_run)
+
+    IsoInstallApp(cfg, hw, catalog, dry_run, project).run()
+    return 0
+
+
+def _unattended(cfg: InstallConfig, hw, catalog: Catalog, dry_run: bool) -> int:
+    from .backend.runner import Event, Executor, StepFailed, copy_log_to_target
+    plan = build_plan(cfg, hw, load_profiles(), catalog,
+                      sorted(str(p) for p in POST_DIR.glob("*.sh")) if POST_DIR.is_dir() else [])
+
+    def show(ev: Event) -> None:
+        if ev.kind == "step-start":
+            print(f"\n== [{ev.index + 1}/{ev.total}] {ev.text}", flush=True)
+        elif ev.kind in ("command", "line"):
+            print(("$ " if ev.kind == "command" else "  ") + ev.text, flush=True)
+    try:
+        Executor(show, dry_run=dry_run).run(plan.steps)
+    except StepFailed as exc:
+        print(f"\nERROR: {exc}", file=sys.stderr)
+        return 1
+    if not dry_run:
+        copy_log_to_target()
+    print("\nInstalación terminada.")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

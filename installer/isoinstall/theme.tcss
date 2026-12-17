@@ -1,0 +1,193 @@
+/* Tema del instalador. Los colores vienen del tema registrado (project.json → "theme"). */
+
+Screen {
+    background: $background;
+}
+
+#topbar {
+    height: 1;
+    background: $primary;
+    color: $background;
+    text-style: bold;
+    padding: 0 1;
+}
+
+#main {
+    height: 1fr;
+}
+
+#sidebar {
+    width: 28;
+    background: $surface;
+    border: none;
+    border-right: tall $panel;
+    padding: 1 0;
+}
+
+#sidebar > .option-list--option {
+    padding: 0 1;
+}
+
+#content {
+    width: 1fr;
+    padding: 0 2;
+}
+
+.step {
+    padding: 1 1 2 1;
+}
+
+/* Dentro de un paso con scroll, los contenedores miden lo que su contenido. */
+.step Vertical, .step Horizontal {
+    height: auto;
+}
+
+.step-title {
+    text-style: bold;
+    color: $primary;
+    margin-bottom: 1;
+}
+
+.step-help {
+    color: $foreground-muted;
+    margin-bottom: 1;
+}
+
+.section {
+    text-style: bold;
+    color: $secondary;
+    margin-top: 1;
+    border-bottom: solid $panel;
+}
+
+.field-label {
+    margin-top: 1;
+    color: $accent;
+}
+
+.card {
+    background: $surface;
+    border: round $panel;
+    padding: 1 2;
+    margin: 1 0;
+    height: auto;
+}
+
+.card.danger, .danger {
+    border: round $error;
+    color: $text;
+}
+
+.banner {
+    text-style: bold;
+    color: $primary;
+    padding: 1 2;
+    background: $surface;
+    border: tall $primary;
+    height: auto;
+    content-align: center middle;
+    text-align: center;
+}
+
+.row {
+    height: auto;
+    margin-top: 1;
+}
+
+.row > Button {
+    margin-right: 2;
+}
+
+.switch-label {
+    padding: 1 1;
+    width: 1fr;
+}
+
+Select, Input {
+    width: 100%;
+    max-width: 90;
+}
+
+#nav {
+    height: auto;
+    background: $surface;
+    padding: 1 2 0 2;
+}
+
+#nav > Button {
+    min-width: 16;
+}
+
+#nav-spacer {
+    width: 1fr;
+}
+
+.part-row {
+    height: auto;
+    margin-bottom: 1;
+}
+
+.part-row > .part-name {
+    width: 22;
+}
+
+.part-row > Select {
+    width: 22;
+}
+
+.part-row > Checkbox {
+    width: auto;
+}
+
+SelectionList.catalog {
+    height: auto;
+    max-height: 20;
+    border: none;
+}
+
+Collapsible {
+    background: $surface;
+    margin-bottom: 1;
+}
+
+DataTable {
+    height: auto;
+    max-height: 14;
+}
+
+OptionList#desktops {
+    height: auto;
+    max-height: 22;
+}
+
+/* pantalla de instalación */
+
+#install-body {
+    height: 1fr;
+}
+
+#install-steps {
+    width: 40;
+    padding: 1;
+}
+
+#steps-list {
+    height: 1fr;
+    border: none;
+    background: $surface;
+}
+
+#progress {
+    margin-top: 1;
+}
+
+#log {
+    width: 1fr;
+    background: $surface;
+    border: round $panel;
+}
+
+#install-actions {
+    height: auto;
+    padding: 0 2;
+}

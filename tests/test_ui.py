@@ -1,0 +1,73 @@
+"""Recorre el asistente completo con el piloto de Textual, en modo demo (nada real)."""
+
+import pytest
+from textual.widgets import Input, RadioButton, RichLog, Select
+
+from isoinstall.app import IsoInstallApp, demo_hardware, initial_config
+from isoinstall.backend.catalog import load_catalog
+from isoinstall.screens.install import InstallScreen
+
+SIZE = (130, 45)
+
+
+def make_app():
+    cfg = initial_config({"distro_name": "Mi Distro", "distro_id": "midistro"})
+    return IsoInstallApp(cfg, demo_hardware(), load_catalog(), dry_run=True, project={})
+
+
+async def goto_next(pilot):
+    await pilot.press("ctrl+n")
+    await pilot.pause()
+
+
+@pytest.mark.parametrize("mode", ["auto", "alongside"])
+async def test_full_wizard_dry_run(mode, tmp_path, monkeypatch):
+    monkeypatch.setattr("isoinstall.screens.network.sysdata.online", lambda *a, **k: True)
+    monkeypatch.setattr("isoinstall.backend.runner.LOG_PATH", tmp_path / "log")
+    app = make_app()
+    async with app.run_test(size=SIZE) as pilot:
+        for _ in range(3):                       # bienvenida, región, red
+            await goto_next(pilot)
+        assert app.index == 3                    # disco
+        for btn in app.query("#disk-mode RadioButton").results(RadioButton):
+            btn.value = btn.name == mode
+        app.query_one("#disk-device", Select).value = "/dev/sda" if mode == "auto" else "/dev/nvme0n1"
+        await pilot.pause()
+        await goto_next(pilot)                   # → sistema
+        assert app.index == 4, app.cfg.disk
+        await goto_next(pilot)                   # → escritorio
+        await goto_next(pilot)                   # → software
+        await goto_next(pilot)                   # → usuarios
+        assert app.index == 7
+        app.query_one("#username", Input).value = "ana"
+        app.query_one("#pass1", Input).value = "x"
+        app.query_one("#pass2", Input).value = "x"
+        await goto_next(pilot)                   # → resumen
+        assert app.index == 8
+        word = app.panels[8].confirm_word
+        assert word == ("/dev/sda" if mode == "auto" else "INSTALAR")
+        await goto_next(pilot)                   # sin confirmar: no avanza
+        assert not isinstance(app.screen, InstallScreen)
+        app.query_one("#confirm", Input).value = word
+        await goto_next(pilot)
+        assert isinstance(app.screen, InstallScreen)
+        await app.workers.wait_for_complete()
+        await pilot.pause()
+        log = app.screen.query_one("#log", RichLog)
+        text = "\n".join(str(line.text) for line in log.lines)
+        assert "pacstrap -K /mnt" in text and "brave-bin" in text
+        assert "nvidia-open-dkms" in text and "nvidia-prime" in text
+        assert app.screen.query_one("#install-result").display
+        app.save_screenshot(str(tmp_path / f"install-{mode}.svg"))
+
+
+async def test_users_validation():
+    app = make_app()
+    async with app.run_test(size=SIZE) as pilot:
+        app._go(7)
+        await pilot.pause()
+        app.query_one("#username", Input).value = "ana"
+        app.query_one("#pass1", Input).value = "a"
+        app.query_one("#pass2", Input).value = "b"
+        await goto_next(pilot)
+        assert app.index == 7  # contraseñas distintas
