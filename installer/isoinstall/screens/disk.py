@@ -2,14 +2,54 @@ from __future__ import annotations
 
 from textual.app import ComposeResult
 from textual.containers import Horizontal, Vertical
-from textual.widgets import Input, RadioButton, RadioSet, Select, Static, Switch
+from rich.console import Group
+from rich.table import Table
+from rich.text import Text
+from textual.widgets import Collapsible, Input, RadioButton, RadioSet, Select, Static, Switch
 
 from ..backend import partedit as pe
 from ..backend.config import PartitionAssignment
 from ..backend.hardware import GIB, human_size
 from .base import StepPanel, field_label
 from .diskbar import picture
-from .partedit import PartitionEditor
+from .partedit import USE_COLOR, PartitionEditor
+
+
+def partition_guide() -> Group:
+    """Mini guía para quien no ha particionado nunca: los esquemas de siempre, con tamaños."""
+    efi, home, swap, grey = USE_COLOR["/efi"], USE_COLOR["/home"], USE_COLOR["swap"], "#8a8a8a"
+    root = "#7aa2f7"
+    parts: list = []
+
+    def section(title: str, rows: list[tuple[str, str, str]]) -> None:
+        if parts:
+            parts.append(Text(""))
+        parts.append(Text(title, style="bold underline"))
+        t = Table.grid(padding=(0, 2))
+        t.add_column(no_wrap=True, min_width=22)
+        t.add_column()
+        for color, name, text in rows:
+            t.add_row(Text.assemble(("■ ", color), (name, "bold")), Text(text))
+        parts.append(t)
+
+    section("Lo mínimo", [
+        (efi, "EFI  /efi", "1 GiB, FAT32. Solo en equipos UEFI (casi todos los de después de "
+                           "2012). Si ya hay Windows, usa la suya sin formatear."),
+        (root, "Sistema  /", "Al menos 30 GiB; mejor 60 GiB o más. btrfs (con snapshots) o ext4.")])
+    section("Clásica, con tus archivos aparte", [
+        (efi, "EFI  /efi", "1 GiB."),
+        (root, "Sistema  /", "60–100 GiB."),
+        (home, "Tus archivos  /home", "El resto. Así puedes reinstalar el sistema sin perder tus "
+                                      "documentos: al reinstalar, úsala sin formatear.")])
+    section("Notas", [
+        (swap, "Swap", "No hace falta: se usa swap comprimida en memoria (zram). Crea una del "
+                       "tamaño de tu RAM solo si quieres hibernar."),
+        (grey, "BIOS antiguo", "Si el equipo no es UEFI, en vez de EFI hace falta una «Arranque "
+                               "BIOS» de 1 MiB."),
+        (grey, "Con btrfs", "/home ya va en su propio subvolumen: la partición aparte es opcional. "
+                            "«Rellenar automáticamente» hace el esquema mínimo.")])
+    return Group(*parts)
+
 
 MODES = [("auto", "Usar el disco entero (borra todo lo que tenga)"),
          ("alongside", "Instalar junto a otro sistema (Windows u otro Linux), en el espacio libre"),
@@ -35,6 +75,9 @@ class DiskStep(StepPanel):
                               "0 = todo el hueco libre más grande del disco.")
             yield Input("0", id="root-size", type="integer")
         with Vertical(id="disk-manual"):
+            with Collapsible(title="Guía rápida: cómo se suele particionar", id="part-guide",
+                             collapsed=False):
+                yield Static(partition_guide(), id="part-guide-text")
             yield Static("Elige una fila y usa los botones (o Intro). Hace falta una partición para "
                          "el sistema (/) y, en equipos UEFI, una EFI. Nada se aplica hasta el final.",
                          classes="step-help")

@@ -207,9 +207,18 @@ STARSHIP_INIT = {
 def _system_step(cfg: InstallConfig, repos: list[str], drivers: DriverPlan, laptop: bool,
                  mime: dict[str, str], packages: list[str] | None = None) -> Step:
     step = Step("system", "Ajustes del sistema")
-    step.add(WriteFile("/etc/systemd/zram-generator.conf",
-                       "[zram0]\nzram-size = min(ram / 2, 8192)\ncompression-algorithm = zstd\n")
-             if cfg.disk.swap == "zram" else WriteFile("/etc/systemd/zram-generator.conf", ""))
+    if cfg.disk.swap == "zram":
+        # Como Fedora: zram del tamaño de la RAM (máx. 8 GiB), zstd y prioridad alta. Y los
+        # ajustes de la ArchWiki para swap en zram: es RAM comprimida (rápida), así que conviene
+        # usarla pronto (swappiness alta) y sin leer páginas por adelantado (page-cluster 0).
+        step.add(WriteFile("/etc/systemd/zram-generator.conf",
+                           "[zram0]\nzram-size = min(ram, 8192)\ncompression-algorithm = zstd\n"
+                           "swap-priority = 100\n"),
+                 WriteFile("/etc/sysctl.d/99-vm-zram-parameters.conf",
+                           "vm.swappiness = 180\nvm.watermark_boost_factor = 0\n"
+                           "vm.watermark_scale_factor = 125\nvm.page-cluster = 0\n"))
+    else:
+        step.add(WriteFile("/etc/systemd/zram-generator.conf", ""))
     step.add(chroot("sed", "-i", "s/^#Color/Color/; s/^#ParallelDownloads.*/ParallelDownloads = 5/",
                     "/etc/pacman.conf"))
     if "multilib" in repos:

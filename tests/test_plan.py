@@ -277,3 +277,11 @@ def test_default_software_and_starship():
     writes = {a.path: a for s in plan.steps for a in s.actions if isinstance(a, WriteFile)}
     assert "starship init bash" in writes["/etc/bash.bashrc"].content and writes["/etc/bash.bashrc"].append
     assert "/etc/zsh/zshrc" not in writes          # bash por defecto: no se toca zsh
+
+
+def test_zram_by_default_with_tuned_sysctl():
+    text = flat(build_plan(cfg(), hw(), PROFILES, CATALOG))
+    assert "zram-generator.conf" in text and "99-vm-zram-parameters.conf" in text
+    c = cfg()
+    c.disk.swap = "none"
+    assert "99-vm-zram-parameters.conf" not in flat(build_plan(c, hw(), PROFILES, CATALOG))
