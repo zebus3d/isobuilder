@@ -285,3 +285,13 @@ def test_zram_by_default_with_tuned_sysctl():
     c = cfg()
     c.disk.swap = "none"
     assert "99-vm-zram-parameters.conf" not in flat(build_plan(c, hw(), PROFILES, CATALOG))
+
+
+def test_mirrors_ranked_by_speed_with_and_without_country():
+    """Siempre se miden los mirrors al instalar (antes, sin país no se medía nada)."""
+    from isoinstall.backend.plan import mirror_args, reflector_conf
+    spain = mirror_args("Spain")
+    assert spain[:2] == ["--country", "Spain"] and "--fastest" in spain and "--threads" in spain
+    world = mirror_args("")
+    assert "--country" not in world and "--fastest" in world
+    assert '--country "Spain"' in reflector_conf("Spain") and "--country" not in reflector_conf("")

@@ -135,14 +135,34 @@ def _services(cfg: InstallConfig, hw: Hardware, lay: Layout, desktop: DesktopPro
     return list(dict.fromkeys(svcs))
 
 
+def mirror_args(country: str) -> list[str]:
+    """Los 10 mirrors más rápidos ahora mismo, de los 25 sincronizados hace menos de 12 h (del país
+    si lo hay, si no de todo el mundo). La velocidad se mide en paralelo y con timeouts cortos:
+    tarda segundos, no minutos."""
+    args = ["--country", country] if country else []
+    return args + ["--protocol", "https", "--age", "12", "--latest", "25", "--fastest", "10",
+                   "--sort", "rate", "--threads", "8", "--connection-timeout", "3",
+                   "--download-timeout", "5"]
+
+
+def reflector_conf(country: str) -> str:
+    """Para reflector.timer del sistema instalado: la misma elección cada semana."""
+    lines = ["# Lo usa reflector.timer (cada semana): los mirrors más rápidos.",
+             "--save /etc/pacman.d/mirrorlist", "--protocol https", "--age 12", "--latest 25",
+             "--fastest 10", "--sort rate", "--threads 8"]
+    if country:
+        lines.insert(2, f'--country "{country}"')
+    return "\n".join(lines) + "\n"
+
+
 def _prepare_step(cfg: InstallConfig, repos: list[str]) -> Step:
     """En el sistema live: hora, mirrors, llavero y repos extra antes de descargar nada."""
     step = Step("prepare", "Preparar el entorno de instalación")
     step.add(Cmd("timedatectl", "set-ntp", "true", check=False))
-    if cfg.mirror_country:
-        step.add(Cmd("reflector", "--country", cfg.mirror_country, "--protocol", "https",
-                     "--latest", "15", "--sort", "rate", "--save", "/etc/pacman.d/mirrorlist",
-                     check=False))
+    # Con Internet ya, se miden los mirrors en ese momento; pacstrap copia la lista al sistema.
+    # Si falla, se queda la de la ISO (la ordena reflector.service al arrancar).
+    step.add(Cmd("reflector", *mirror_args(cfg.mirror_country), "--save", "/etc/pacman.d/mirrorlist",
+                 check=False))
     if "multilib" in repos:
         step.add(Cmd("sed", "-i", ENABLE_MULTILIB, "/etc/pacman.conf"))
     step.add(Cmd("pacman", "-Sy", "--noconfirm", "--needed", "archlinux-keyring", check=False))
@@ -207,6 +227,7 @@ STARSHIP_INIT = {
 def _system_step(cfg: InstallConfig, repos: list[str], drivers: DriverPlan, laptop: bool,
                  mime: dict[str, str], packages: list[str] | None = None) -> Step:
     step = Step("system", "Ajustes del sistema")
+    step.add(WriteFile("/etc/xdg/reflector/reflector.conf", reflector_conf(cfg.mirror_country)))
     if cfg.disk.swap == "zram":
         # Como Fedora: zram del tamaño de la RAM (máx. 8 GiB), zstd y prioridad alta. Y los
         # ajustes de la ArchWiki para swap en zram: es RAM comprimida (rápida), así que conviene
