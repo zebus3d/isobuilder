@@ -132,8 +132,10 @@ def _boot_menus(profile: Path, name: str) -> None:
 
 def _desktop_boot_entries(profile: Path, name: str) -> None:
     """Copia la entrada principal (ya renombrada por _boot_menus) como «live (escritorio)»,
-    justo debajo y con DESKTOP_PARAM, en los tres cargadores: systemd-boot (UEFI), GRUB y syslinux."""
+    con DESKTOP_PARAM, PRIMERA y por defecto en los tres cargadores: systemd-boot (UEFI),
+    GRUB y syslinux (BIOS). La de instalar en consola queda justo debajo."""
     install, live = f"Instalar {name}", f"{name} live con escritorio"
+    desktop_conf = "00-isobuilder-desktop.conf"
     entry = profile / "efiboot/loader/entries/01-archiso-linux.conf"
     if entry.is_file():
         lines = []
@@ -141,13 +143,18 @@ def _desktop_boot_entries(profile: Path, name: str) -> None:
             if ln.startswith("title"):
                 ln = ln.replace(install, live)
             elif ln.startswith("sort-key"):
-                ln = "sort-key 01b"                      # entre la 01 y la 02
+                ln = "sort-key 00"                       # antes que la 01
             elif ln.startswith("options"):
                 ln += " " + DESKTOP_PARAM
             lines.append(ln)
         if not any(ln.startswith("sort-key") for ln in lines):
-            lines.insert(1, "sort-key 01b")
-        (entry.parent / "01b-isobuilder-desktop.conf").write_text("\n".join(lines) + "\n")
+            lines.insert(1, "sort-key 00")
+        (entry.parent / desktop_conf).write_text("\n".join(lines) + "\n")
+        loader = profile / "efiboot/loader/loader.conf"
+        if loader.is_file():
+            text = loader.read_text()
+            text, n = re.subn(r"^default\s+.*$", f"default {desktop_conf}", text, flags=re.M)
+            loader.write_text(text if n else text.rstrip("\n") + f"\ndefault {desktop_conf}\n")
 
     block_re = re.compile(r'^menuentry "' + re.escape(install) + r' \(.*?--id \'archlinux\' \{\n.*?^\}\n',
                           re.M | re.S)
@@ -161,7 +168,8 @@ def _desktop_boot_entries(profile: Path, name: str) -> None:
             continue
         copy = m.group(0).replace(install, live, 1).replace("--id 'archlinux'", "--id 'archlinux-desktop'")
         copy = copy.replace("%KERNEL_PARAMS%", f"{DESKTOP_PARAM} %KERNEL_PARAMS%")
-        f.write_text(text[:m.end()] + "\n" + copy + text[m.end():])
+        text = text[:m.start()] + copy + "\n" + text[m.start():]
+        f.write_text(re.sub(r"^default=archlinux$", "default=archlinux-desktop", text, flags=re.M))
 
     f = profile / "syslinux/archiso_sys-linux.cfg"
     if f.is_file():
@@ -174,7 +182,10 @@ def _desktop_boot_entries(profile: Path, name: str) -> None:
             copy = re.sub(r"TEXT HELP\n.*?ENDTEXT", "TEXT HELP\nEscritorio Plasma con el instalador en una "
                           "ventana: monta discos, usa GParted\no renombra carpetas antes de instalar.\nENDTEXT",
                           copy, flags=re.S)
-            f.write_text(text[:m.end()] + "\n\n" + copy + text[m.end():])
+            f.write_text(text[:m.start()] + copy + "\n\n" + text[m.start():])
+    f = profile / "syslinux/archiso_sys.cfg"
+    if f.is_file():
+        f.write_text(re.sub(r"^DEFAULT arch$", "DEFAULT archdesktop", f.read_text(), flags=re.M))
 
 
 def _packages(path: Path, p: Project, extra: list[str] | None = None) -> None:

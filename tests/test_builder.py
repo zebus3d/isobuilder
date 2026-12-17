@@ -150,7 +150,7 @@ def test_without_live_desktop(project, releng, tmp_path):
     air = prof / "airootfs"
     assert "plasma-desktop" not in (prof / "packages.x86_64").read_text().split()
     assert not (air / "home/live").exists() and not (air / "etc/sudoers.d").exists()
-    assert not (prof / "efiboot/loader/entries/01b-isobuilder-desktop.conf").exists()
+    assert not (prof / "efiboot/loader/entries/00-isobuilder-desktop.conf").exists()
 
 
 @pytest.mark.skipif(not RELENG.is_dir(), reason="sin archiso instalado")
@@ -166,15 +166,19 @@ def test_fast_compression_on_real_releng(project, tmp_path):
 
 @pytest.mark.skipif(not RELENG.is_dir(), reason="sin archiso instalado")
 def test_desktop_boot_entries_on_real_releng(project, tmp_path):
-    """Contra el releng de verdad: la entrada «live con escritorio» va debajo de la principal,
+    """Contra el releng de verdad: la entrada «live con escritorio» va la primera y por defecto,
     con el parámetro que lee isoinstall-getty, en UEFI, GRUB y BIOS."""
     prof = generate_profile(project, tmp_path / "norepo")
-    uefi = (prof / "efiboot/loader/entries/01b-isobuilder-desktop.conf").read_text()
+    uefi = (prof / "efiboot/loader/entries/00-isobuilder-desktop.conf").read_text()
     assert "Mi Distro live con escritorio" in uefi and "isoinstall.mode=desktop" in uefi
     for cfg in ("grub/grub.cfg", "grub/loopback.cfg", "syslinux/archiso_sys-linux.cfg"):
         text = (prof / cfg).read_text()
-        assert text.index("Instalar Mi Distro") < text.index("Mi Distro live con escritorio"), cfg
+        assert text.index("Mi Distro live con escritorio") < text.index("Instalar Mi Distro"), cfg
         assert text.count("isoinstall.mode=desktop") == 1, cfg
+    for cfg in ("grub/grub.cfg", "grub/loopback.cfg"):
+        assert "default=archlinux-desktop" in (prof / cfg).read_text(), cfg
+    assert "DEFAULT archdesktop" in (prof / "syslinux/archiso_sys.cfg").read_text()
+    assert "default 00-isobuilder-desktop.conf" in (prof / "efiboot/loader/loader.conf").read_text()
 
 
 def fake_info(db):

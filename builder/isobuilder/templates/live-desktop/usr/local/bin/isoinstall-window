@@ -6,35 +6,27 @@
 # Ya abierto: no se abre otro (el particionado y pacman no admiten dos a la vez).
 pgrep -x isoinstall >/dev/null && exit 0
 
-# Tamaño y sitio, como Calamares: una ventana grande pero no maximizada, centrada en la zona útil
-# de la pantalla principal (la pantalla menos el panel de Plasma): el 92 % del alto y como mucho
-# 1,4 veces ese alto de ancho, sin pasar del 90 % del ancho. La coloca KWin con un script, que
-# conoce la zona útil exacta (clientArea) esté donde esté el panel; aquí solo se elige la letra:
-# 10 pt si así caben las 53 filas que necesita el instalador para no tener scroll y a 11 no.
+# Tamaño fijo en caracteres: 154×45, el que mejor le sienta al instalador. La ventana sale
+# centrada en la zona útil de la pantalla principal (la pantalla menos el panel de Plasma); la
+# coloca KWin con un script, que conoce la zona útil exacta (clientArea) esté donde esté el panel.
+# Aquí solo se elige la letra: 11 pt, o 10 si a 11 no caben las 45 filas en la pantalla.
 # Celda de JetBrains Mono: unos 9×20 px lógicos a 11 pt y 8×18 a 10 pt.
-read -r cols rows font < <(kscreen-doctor -j 2>/dev/null | python3 -c '
+cols=154 rows=45
+font=$(kscreen-doctor -j 2>/dev/null | python3 -c '
 import json, sys
-want_rows = 53
+rows = int(sys.argv[1])
 try:
     outs = [o for o in json.load(sys.stdin)["outputs"] if o.get("enabled") and o.get("currentModeId")]
     o = min(outs, key=lambda o: o.get("priority") or 99)
     mode = next(m for m in o["modes"] if m["id"] == o["currentModeId"])["size"]
     scale = float(o.get("scale") or 1)
-    w, h = mode["width"] / scale, mode["height"] / scale
-    if o.get("rotation") in (2, 8):
-        w, h = h, w
-    h -= 44                                     # panel (aproximado: KWin pone el sitio exacto)
-    win_h = h * 0.92
-    win_w = min(w * 0.90, win_h * 1.4)
-    inner_w, inner_h = win_w - 16, win_h - 30 - 16    # relleno de kitty y barra de título
-    font, cw, ch = 11, 9, 20
-    if inner_h // 20 < want_rows <= inner_h // 18:
-        font, cw, ch = 10, 8, 18
-    print(max(80, int(inner_w // cw)), max(24, int(inner_h // ch)), font)
+    h = (mode["width"] if o.get("rotation") in (2, 8) else mode["height"]) / scale
+    inner_h = h - 44 - 30 - 16                  # panel, barra de título y relleno de kitty
+    print(11 if inner_h >= rows * 20 else 10)
 except Exception:
-    print(132, 40, 11)
-' 2>/dev/null)
-[[ $cols =~ ^[0-9]+$ && $rows =~ ^[0-9]+$ && $font =~ ^[0-9]+$ ]] || { cols=132; rows=40; font=11; }
+    print(11)
+' "$rows" 2>/dev/null)
+[[ $font =~ ^[0-9]+$ ]] || font=11
 
 # Script de KWin que centra la ventana del instalador en cuanto aparece y otra vez si cambia la
 # pantalla (kitty: clase isoinstall; konsole de respaldo: el título lleva «isoinstall»). Se descarga al cerrar el instalador.
@@ -42,9 +34,11 @@ kwin_script=isoinstall-place
 kwin() { dbus-send --session --print-reply --dest=org.kde.KWin /Scripting "org.kde.kwin.Scripting.$@" >/dev/null 2>&1; }
 js=$(mktemp --suffix=.js)
 cat >"$js" <<'JS'
-// Se vuelve a colocar si cambia la pantalla (virt-manager ajusta la resolución de la VM al
-// tamaño de su ventana poco después de arrancar) o si kitty se redimensiona solo al cargar la
-// letra (así llegaba a tocar el panel). Cuando la persona la mueve o la cambia de tamaño, se deja.
+// Se centra sin tocar el tamaño que pide la terminal (154×45 caracteres); solo se encoge si no
+// cabe en la zona útil (así no pisa el panel). Se vuelve a colocar si cambia la pantalla
+// (virt-manager ajusta la resolución de la VM al tamaño de su ventana poco después de arrancar)
+// o si kitty se redimensiona solo al cargar la letra. Cuando la persona la mueve o la cambia de
+// tamaño, se deja.
 var managed = [];
 function isInstaller(w) {
     return w && w.normalWindow &&
@@ -52,8 +46,8 @@ function isInstaller(w) {
 }
 function target(w) {
     var a = workspace.clientArea(KWin.MaximizeArea, w);
-    var h = Math.round(a.height * 0.92);
-    var wd = Math.round(Math.min(a.width * 0.90, h * 1.4));
+    var g = w.frameGeometry;
+    var wd = Math.min(g.width, a.width), h = Math.min(g.height, a.height);
     return {x: Math.round(a.x + (a.width - wd) / 2), y: Math.round(a.y + (a.height - h) / 2),
             width: wd, height: h};
 }
