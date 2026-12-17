@@ -1,0 +1,10 @@
+name = "i3"
+description = "Gestor de ventanas en mosaico para X11, mínimo."
+order = 60
+display_manager = "lightdm"
+packages = [
+  "xorg-server", "i3-wm", "i3status", "i3lock", "dmenu", "lightdm", "lightdm-gtk-greeter",
+  "kitty", "pipewire", "pipewire-pulse", "wireplumber", "noto-fonts",
+  "network-manager-applet", "picom", "feh",
+]
+services = []

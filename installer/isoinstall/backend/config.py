@@ -1,0 +1,164 @@
+"""La configuración completa de una instalación.
+
+La interfaz solo rellena un `InstallConfig`; el backend lo convierte en un plan y lo ejecuta.
+Se puede exportar/importar en JSON para instalaciones desatendidas.
+"""
+
+from __future__ import annotations
+
+import json
+from dataclasses import asdict, dataclass, field, fields
+from pathlib import Path
+from typing import Literal
+
+DiskMode = Literal["auto", "alongside", "manual"]
+Filesystem = Literal["ext4", "btrfs", "xfs"]
+Bootloader = Literal["grub", "systemd-boot"]
+Kernel = Literal["linux", "linux-lts", "linux-zen"]
+Shell = Literal["bash", "zsh", "fish"]
+
+
+@dataclass
+class PartitionAssignment:
+    """Particionado manual: qué hacer con una partición ya existente."""
+
+    path: str                       # /dev/sda3
+    mountpoint: str                 # "/", "/home", "/efi", "/boot", "swap"
+    format: bool = False
+    filesystem: str = "ext4"        # ext4, btrfs, xfs, vfat, swap
+
+
+@dataclass
+class DiskConfig:
+    mode: DiskMode = "auto"
+    device: str = ""                # /dev/sda (auto y alongside)
+    filesystem: Filesystem = "btrfs"
+    snapshots: bool = True          # solo con btrfs
+    swap: Literal["zram", "none"] = "zram"
+    root_size_gib: int = 0          # alongside: 0 = todo el hueco libre más grande
+    partitions: list[PartitionAssignment] = field(default_factory=list)  # manual
+
+
+@dataclass
+class UserConfig:
+    username: str = ""
+    full_name: str = ""
+    password: str = ""              # en claro solo en memoria; nunca se exporta
+    password_hash: str = ""         # alternativa para JSON desatendido (chpasswd -e)
+    sudo: bool = True
+
+
+@dataclass
+class InstallConfig:
+    # Idioma y región
+    ui_language: str = "es"
+    locale: str = "es_ES.UTF-8"
+    keymap: str = "es"              # consola (vconsole)
+    xkb_layout: str = "es"          # X11/Wayland
+    timezone: str = "Europe/Madrid"
+    mirror_country: str = "Spain"
+
+    disk: DiskConfig = field(default_factory=DiskConfig)
+
+    # Sistema
+    hostname: str = "archlinux"
+    kernel: Kernel = "linux"
+    bootloader: Bootloader = "grub"
+    gpu_drivers: bool = True        # autodetectar y añadir drivers
+    nvidia_driver: str = "auto"     # auto, open, 580xx, 470xx, nouveau
+    desktop: str = "plasma"         # id de un perfil en profiles/
+    # Ids del catálogo elegidos. None = todavía sin tocar → se usan los marcados de serie.
+    software: list[str] | None = None
+    extra_packages: list[str] = field(default_factory=list)  # paquetes sueltos (búsqueda libre)
+    services: list[str] = field(default_factory=list)
+    shell: Shell = "zsh"
+
+    # Usuarios
+    user: UserConfig = field(default_factory=UserConfig)
+    root_password: str = ""
+    root_password_hash: str = ""
+    lock_root: bool = True          # sin contraseña de root: la cuenta queda bloqueada
+
+    # De la ISO (los rellena el builder en /etc/isoinstall/project.json)
+    distro_name: str = "Arch Linux"
+    distro_id: str = "arch"
+    local_repo: str = ""            # ruta al repo local dentro de la ISO, si existe
+    post_install_dir: str = "/etc/isoinstall/post.d"
+
+    # --- JSON ---------------------------------------------------------------
+
+    def to_json(self, include_secrets: bool = False) -> str:
+        data = asdict(self)
+        if not include_secrets:
+            data["user"]["password"] = ""
+            data["root_password"] = ""
+        return json.dumps(data, indent=2, ensure_ascii=False)
+
+    @classmethod
+    def from_dict(cls, data: dict) -> "InstallConfig":
+        data = dict(data)
+        disk = dict(data.pop("disk", {}))
+        parts = [PartitionAssignment(**p) for p in disk.pop("partitions", [])]
+        user = UserConfig(**_known(UserConfig, data.pop("user", {})))
+        cfg = cls(**_known(cls, data))
+        cfg.disk = DiskConfig(**_known(DiskConfig, disk), partitions=parts)
+        cfg.user = user
+        return cfg
+
+    @classmethod
+    def load(cls, path: str | Path) -> "InstallConfig":
+        return cls.from_dict(json.loads(Path(path).read_text(encoding="utf-8")))
+
+    # --- validación ---------------------------------------------------------
+
+    def validate(self, uefi: bool) -> list[str]:
+        """Devuelve los errores (vacío = válida). Los textos van en español; la UI los traduce por clave."""
+        errors: list[str] = []
+        d = self.disk
+        if d.mode in ("auto", "alongside") and not d.device:
+            errors.append("Elige un disco.")
+        if d.mode == "alongside" and not uefi:
+            errors.append("La instalación junto a otro sistema necesita arranque UEFI.")
+        if d.mode == "manual":
+            mps = [p.mountpoint for p in d.partitions]
+            if "/" not in mps:
+                errors.append("Falta una partición montada en /.")
+            if uefi and not ({"/efi", "/boot"} & set(mps)):
+                errors.append("Con UEFI hace falta una partición EFI montada en /efi o /boot.")
+            dup = {m for m in mps if m != "swap" and mps.count(m) > 1}
+            if dup:
+                errors.append(f"Puntos de montaje repetidos: {', '.join(sorted(dup))}.")
+        if d.snapshots and self.root_filesystem() != "btrfs":
+            errors.append("Las snapshots necesitan btrfs en la raíz.")
+        if self.bootloader == "systemd-boot" and not uefi:
+            errors.append("systemd-boot solo funciona con UEFI.")
+        if self.bootloader == "systemd-boot" and d.snapshots:
+            errors.append("Arrancar desde snapshots necesita GRUB.")
+        if not _valid_name(self.hostname, allow_dash=True):
+            errors.append("Nombre de equipo no válido.")
+        if not _valid_name(self.user.username, allow_dash=True) or self.user.username[:1].isdigit():
+            errors.append("Nombre de usuario no válido (minúsculas, números, - y _).")
+        if not (self.user.password or self.user.password_hash):
+            errors.append("El usuario necesita contraseña.")
+        if not self.lock_root and not (self.root_password or self.root_password_hash):
+            errors.append("Pon contraseña de root o deja la cuenta bloqueada.")
+        return errors
+
+    def root_filesystem(self) -> str:
+        if self.disk.mode == "manual":
+            for p in self.disk.partitions:
+                if p.mountpoint == "/":
+                    return p.filesystem
+            return ""
+        return self.disk.filesystem
+
+
+def _known(cls, data: dict) -> dict:
+    names = {f.name for f in fields(cls)}
+    return {k: v for k, v in data.items() if k in names}
+
+
+def _valid_name(name: str, allow_dash: bool) -> bool:
+    import re
+    pattern = r"^[a-z0-9_][a-z0-9_-]{0,31}$" if allow_dash else r"^[a-z0-9_]{1,32}$"
+    return bool(re.match(pattern, name or ""))

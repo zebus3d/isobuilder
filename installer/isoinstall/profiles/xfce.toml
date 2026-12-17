@@ -1,0 +1,9 @@
+name = "XFCE"
+description = "Ligero y clásico."
+order = 40
+display_manager = "lightdm"
+packages = [
+  "xfce4", "xfce4-goodies", "lightdm", "lightdm-gtk-greeter", "network-manager-applet",
+  "pipewire", "pipewire-pulse", "wireplumber", "noto-fonts", "pavucontrol",
+]
+services = []

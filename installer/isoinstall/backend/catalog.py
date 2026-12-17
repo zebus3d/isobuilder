@@ -1,0 +1,122 @@
+"""Catálogo de software opcional que el usuario elige al instalar.
+
+Lo define el autor de la distro en su proyecto del builder, y la ISO lo lleva en
+/etc/isoinstall/catalog.toml. Cada programa tiene `default`: si viene marcado de serie.
+El usuario puede marcar o desmarcar cualquiera; el resultado va a InstallConfig.software.
+
+Formato:
+
+    [[category]]
+    id = "internet"
+    name = "Internet"
+
+    [[category.item]]
+    id = "firefox"                 # identificador estable (por defecto, el paquete)
+    name = "Firefox"
+    description = "Navegador web"
+    packages = ["firefox", "firefox-i18n-es-es"]
+    default = true
+    services = []                  # servicios a habilitar si se elige
+    repos = []                     # repos a activar, p. ej. ["multilib"] para Steam
+    aur = false                    # true: el builder lo compila de AUR al repo local de la ISO
+    mime_defaults = { "x-scheme-handler/http" = "firefox.desktop" }   # app por defecto
+"""
+
+from __future__ import annotations
+
+import tomllib
+from dataclasses import dataclass, field
+from pathlib import Path
+
+BUILTIN_FILE = Path(__file__).resolve().parent.parent / "catalog.toml"
+ISO_FILE = Path("/etc/isoinstall/catalog.toml")
+
+
+@dataclass
+class CatalogItem:
+    id: str
+    name: str
+    packages: list[str]
+    description: str = ""
+    default: bool = False
+    services: list[str] = field(default_factory=list)
+    repos: list[str] = field(default_factory=list)   # p. ej. ["multilib"]
+    aur: bool = False               # el builder lo compila desde AUR y lo mete en el repo local
+    # Aplicación por defecto si se elige: {"x-scheme-handler/http": "brave-browser.desktop"}
+    mime_defaults: dict[str, str] = field(default_factory=dict)
+
+
+@dataclass
+class Category:
+    id: str
+    name: str
+    items: list[CatalogItem] = field(default_factory=list)
+
+
+@dataclass
+class Catalog:
+    categories: list[Category] = field(default_factory=list)
+
+    def items(self) -> list[CatalogItem]:
+        return [i for c in self.categories for i in c.items]
+
+    def item(self, item_id: str) -> CatalogItem | None:
+        return next((i for i in self.items() if i.id == item_id), None)
+
+    def defaults(self) -> list[str]:
+        return [i.id for i in self.items() if i.default]
+
+    def mime_defaults(self, selected: list[str]) -> dict[str, str]:
+        """Asociaciones por defecto; si dos programas elegidos piden lo mismo, gana el primero."""
+        result: dict[str, str] = {}
+        for item_id in selected:
+            item = self.item(item_id)
+            for mime, desktop in (item.mime_defaults.items() if item else ()):
+                result.setdefault(mime, desktop)
+        return result
+
+    def aur_packages(self) -> list[str]:
+        return [p for i in self.items() if i.aur for p in i.packages]
+
+    def resolve(self, selected: list[str]) -> tuple[list[str], list[str], list[str]]:
+        """Ids elegidos → (paquetes, servicios, repos), sin repetir y en orden estable."""
+        pkgs: list[str] = []
+        svcs: list[str] = []
+        repos: list[str] = []
+        for item_id in selected:
+            item = self.item(item_id)
+            if item is None:
+                continue
+            pkgs += [p for p in item.packages if p not in pkgs]
+            svcs += [s for s in item.services if s not in svcs]
+            repos += [r for r in item.repos if r not in repos]
+        return pkgs, svcs, repos
+
+
+def parse_catalog(data: dict) -> Catalog:
+    cats: list[Category] = []
+    seen: set[str] = set()
+    for c in data.get("category", []):
+        cat = Category(id=c["id"], name=c.get("name", c["id"]))
+        for it in c.get("item", []):
+            pkgs = list(it.get("packages") or [it.get("package") or it["id"]])
+            item_id = it.get("id") or pkgs[0]
+            if item_id in seen:
+                raise ValueError(f"Programa repetido en el catálogo: {item_id!r}")
+            seen.add(item_id)
+            cat.items.append(CatalogItem(
+                id=item_id, name=it.get("name", item_id), packages=pkgs,
+                description=it.get("description", ""), default=bool(it.get("default", False)),
+                services=list(it.get("services", [])), repos=list(it.get("repos", [])),
+                aur=bool(it.get("aur", False)), mime_defaults=dict(it.get("mime_defaults", {}))))
+        cats.append(cat)
+    return Catalog(cats)
+
+
+def load_catalog(path: Path | None = None) -> Catalog:
+    """El de la ISO si existe; si no, el que trae el instalador."""
+    for candidate in ([path] if path else [ISO_FILE, BUILTIN_FILE]):
+        if candidate and candidate.is_file():
+            with candidate.open("rb") as fh:
+                return parse_catalog(tomllib.load(fh))
+    return Catalog()

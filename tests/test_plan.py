@@ -1,0 +1,254 @@
+import json
+
+import pytest
+
+from isoinstall.backend.actions import Cmd, WriteFile
+from isoinstall.backend.catalog import load_catalog, parse_catalog
+from isoinstall.backend.config import InstallConfig, PartitionAssignment, UserConfig
+from isoinstall.backend.desktop import load_profiles
+from isoinstall.backend.disk import PlanError
+from isoinstall.backend.drivers import PciDevice, choose_drivers, nvidia_branch_for, parse_lspci
+from isoinstall.backend.hardware import (ESP_GUID, GIB, Disk, Hardware, Partition, largest_gap,
+                                         parse_lsblk, partition_path)
+from isoinstall.backend.plan import build_plan
+from isoinstall.backend.runner import Executor
+
+PROFILES = load_profiles()
+CATALOG = load_catalog()
+
+
+def hw(uefi=True, disks=None):
+    return Hardware(uefi=uefi, cpu_vendor="amd", gpus=["nvidia"], virtual_machine="",
+                    pci=[PciDevice("0300", "10de", "2684")],
+                    disks=disks or [Disk("/dev/nvme0n1", 500 * GIB, table="gpt",
+                                         largest_free=(2048, 500 * GIB // 512 - 4096))])
+
+
+def cfg(**kw):
+    c = InstallConfig(hostname="caja", distro_id="midistro", distro_name="Mi Distro",
+                      user=UserConfig(username="ana", password="secreto"))
+    c.disk.device = "/dev/nvme0n1"
+    for k, v in kw.items():
+        setattr(c, k, v)
+    return c
+
+
+def argvs(plan):
+    return [a.argv for s in plan.steps for a in s.actions if isinstance(a, Cmd)]
+
+
+def flat(plan):
+    return "\n".join(a.display() for s in plan.steps for a in s.actions)
+
+
+def test_partition_path():
+    assert partition_path("/dev/sda", 2) == "/dev/sda2"
+    assert partition_path("/dev/nvme0n1", 2) == "/dev/nvme0n1p2"
+
+
+def test_auto_btrfs_uefi_grub_snapshots():
+    plan = build_plan(cfg(), hw(), PROFILES, CATALOG)
+    text = flat(plan)
+    assert "sgdisk --zap-all /dev/nvme0n1" in text
+    assert "mkfs.fat -F 32 -n EFI /dev/nvme0n1p1" in text
+    assert "mkfs.btrfs -f -L midistro /dev/nvme0n1p2" in text
+    assert "subvol=@snapshots /dev/nvme0n1p2 /mnt/.snapshots" in text
+    assert "--efi-directory=/efi" in text and "--bootloader-id=midistro" in text
+    assert "--removable" in text
+    for pkg in ("snapper", "grub-btrfs", "nvidia-open-dkms", "amd-ucode", "plasma-meta", "brave-bin"):
+        assert pkg in plan.packages
+    assert "plasmalogin" in plan.services and "grub-btrfsd" in plan.services
+    # la raíz se monta antes que los demás subvolúmenes
+    mounts = [a for a in argvs(plan) if a[0] == "mount" and "subvol=" in " ".join(a)]
+    assert mounts[0][-1] == "/mnt"
+
+
+def test_password_never_in_display():
+    plan = build_plan(cfg(), hw(), PROFILES, CATALOG)
+    assert "secreto" not in flat(plan)
+    chp = [a for s in plan.steps for a in s.actions if isinstance(a, Cmd) and "chpasswd" in a.argv]
+    assert chp[0].stdin == "ana:secreto\n" and chp[0].secret_stdin
+
+
+def test_auto_ext4_bios():
+    c = cfg()
+    c.disk.filesystem, c.disk.snapshots = "ext4", False
+    plan = build_plan(c, hw(uefi=False), PROFILES, CATALOG)
+    text = flat(plan)
+    assert "-t1:ef02" in text and "mkfs.ext4" in text
+    assert "grub-install --target=i386-pc /dev/nvme0n1" in text
+    assert "snapper" not in plan.packages and "efibootmgr" not in plan.packages
+
+
+def test_systemd_boot_entry_uses_partuuid():
+    c = cfg(bootloader="systemd-boot")
+    c.disk.snapshots = False
+    plan = build_plan(c, hw(), PROFILES, CATALOG)
+    entry = next(a for s in plan.steps for a in s.actions
+                 if isinstance(a, WriteFile) and a.path == "/boot/loader/entries/midistro.conf")
+    assert f"root=PARTUUID={plan.layout.root_partuuid}" in entry.content
+    assert "rootflags=subvol=@" in entry.content
+    assert f"-u2:{plan.layout.root_partuuid}" in flat(plan)
+
+
+def test_validation_errors():
+    with pytest.raises(PlanError):
+        build_plan(cfg(bootloader="systemd-boot"), hw(), PROFILES, CATALOG)  # snapshots + sd-boot
+    c = cfg()
+    c.user.username = "Ana Pérez"
+    with pytest.raises(PlanError):
+        build_plan(c, hw(), PROFILES, CATALOG)
+
+
+def windows_disk():
+    parts = [Partition("/dev/sda1", 1, 2048, 204800, ESP_GUID, "aaaa"),
+             Partition("/dev/sda2", 2, 206848, 32768, "e3c9e316-0b5c-4db8-817d-f92df00215ae"),
+             Partition("/dev/sda3", 3, 239616, 200 * GIB // 512, "ebd0a0a2-b9e5-4433-87c0-68b6b72699c7",
+                       fstype="ntfs")]
+    last = 1000 * GIB // 512 - 34
+    return Disk("/dev/sda", 1000 * GIB, table="gpt", partitions=parts,
+                largest_free=largest_gap(parts, 2048, last))
+
+
+def test_alongside_reuses_esp_and_keeps_windows():
+    c = cfg()
+    c.disk.mode, c.disk.device = "alongside", "/dev/sda"
+    plan = build_plan(c, hw(disks=[windows_disk()]), PROFILES, CATALOG)
+    text = flat(plan)
+    assert "--zap-all" not in text and "mkfs.fat" not in text
+    assert "-n4:" in text and plan.layout.root == "/dev/sda4"
+    assert "mount --mkdir -o fmask=0077,dmask=0077 /dev/sda1 /mnt/efi" in text
+    assert "--removable" not in text
+    assert "os-prober" in plan.packages and "GRUB_DISABLE_OS_PROBER=false" in text
+
+
+def test_alongside_needs_space():
+    d = windows_disk()
+    d.largest_free = (d.largest_free[0], 10 * GIB // 512)
+    c = cfg()
+    c.disk.mode, c.disk.device = "alongside", "/dev/sda"
+    with pytest.raises(PlanError, match="espacio"):
+        build_plan(c, hw(disks=[d]), PROFILES, CATALOG)
+
+
+def test_manual():
+    d = windows_disk()
+    d.partitions.append(Partition("/dev/sda4", 4, 500000000, 100 * GIB // 512, partuuid="bbbb"))
+    d.partitions.append(Partition("/dev/sda5", 5, 800000000, 8 * GIB // 512))
+    c = cfg()
+    c.disk.mode = "manual"
+    c.disk.partitions = [PartitionAssignment("/dev/sda4", "/", True, "btrfs"),
+                         PartitionAssignment("/dev/sda1", "/efi", False, "vfat"),
+                         PartitionAssignment("/dev/sda5", "swap", True, "swap")]
+    plan = build_plan(c, hw(disks=[d]), PROFILES, CATALOG)
+    text = flat(plan)
+    assert "mkfs.btrfs -f -L root /dev/sda4" in text and "mkswap /dev/sda5" in text
+    assert "mkfs.fat" not in text and "swapon /dev/sda5" in text
+
+
+def test_catalog_selection_and_multilib():
+    c = cfg(software=["steam", "docker"])
+    plan = build_plan(c, hw(), PROFILES, CATALOG)
+    assert "steam" in plan.packages and "brave-bin" not in plan.packages
+    assert "lib32-nvidia-utils" in plan.packages
+    assert "docker" in plan.services
+    assert "/etc/pacman.conf" in flat(plan) and "multilib" in flat(plan)
+
+
+def test_catalog_defaults_and_duplicates():
+    assert "brave" in CATALOG.defaults() and "steam" not in CATALOG.defaults()
+    assert "brave-bin" in CATALOG.aur_packages()
+    with pytest.raises(ValueError):
+        parse_catalog({"category": [{"id": "a", "item": [{"id": "x"}, {"id": "x"}]}]})
+
+
+def test_profile_extends(tmp_path):
+    (tmp_path / "base.toml").write_text('name="Base"\npackages=["a","b"]\nservices=["s"]\n')
+    (tmp_path / "mio.toml").write_text('extends="base"\nname="Mío"\npackages=["c"]\nremove_packages=["a"]\n')
+    p = load_profiles([tmp_path])["mio"]
+    assert p.packages == ["b", "c"] and p.services == ["s"] and p.name == "Mío"
+
+
+def test_json_roundtrip_hides_passwords():
+    c = cfg()
+    c.disk.mode = "manual"
+    c.disk.partitions = [PartitionAssignment("/dev/sda4", "/", True, "ext4")]
+    data = json.loads(c.to_json())
+    assert data["user"]["password"] == ""
+    back = InstallConfig.from_dict(data)
+    assert back.disk.partitions[0].path == "/dev/sda4" and back.user.username == "ana"
+
+
+def test_parse_lsblk_excludes_live_and_finds_gap():
+    lsblk = json.dumps({"blockdevices": [
+        {"path": "/dev/sda", "size": 100 * GIB, "type": "disk", "model": "SSD", "rm": False, "ro": False,
+         "children": [{"path": "/dev/sda1", "fstype": "vfat"}]},
+        {"path": "/dev/sdb", "size": 16 * GIB, "type": "disk", "rm": True, "ro": False},
+        {"path": "/dev/loop0", "size": 1, "type": "loop"}]})
+    sf = json.dumps({"partitiontable": {"label": "gpt", "sectorsize": 512, "firstlba": 2048,
+                                        "lastlba": 100 * GIB // 512 - 34, "partitions": [
+                                            {"node": "/dev/sda1", "start": 2048, "size": 2097152,
+                                             "type": ESP_GUID.upper(), "uuid": "X"}]}})
+    disks = parse_lsblk(lsblk, exclude={"/dev/sdb"}, sfdisk=lambda p: sf)
+    assert [d.path for d in disks] == ["/dev/sda"]
+    d = disks[0]
+    assert d.esp.path == "/dev/sda1" and d.largest_free[0] == 2048 + 2097152
+    assert d.next_partition_number() == 2
+
+
+def test_dry_run_executor(tmp_path):
+    plan = build_plan(cfg(), hw(), PROFILES, CATALOG)
+    events = []
+    Executor(events.append, dry_run=True, log_path=tmp_path / "log").run(plan.steps)
+    assert events[-1].kind == "finished"
+    assert "secreto" not in (tmp_path / "log").read_text()
+
+
+def test_executor_real_commands(tmp_path):
+    from isoinstall.backend.actions import Step
+    target = str(tmp_path / "root")
+    steps = [Step("t", "Prueba").add(
+        WriteFile("/etc/x/hello", "hola\n", mode=0o600),
+        Cmd("echo", "fstab-line", stdout_to="/etc/fstab"),
+        Cmd("cat", stdin="pw\n", secret_stdin=True),
+        Cmd("false", check=False))]
+    lines = []
+    Executor(lambda e: lines.append(e), log_path=tmp_path / "log", target=target).run(steps)
+    assert (tmp_path / "root/etc/x/hello").read_text() == "hola\n"
+    assert (tmp_path / "root/etc/fstab").read_text() == "fstab-line\n"
+    from isoinstall.backend.runner import StepFailed
+    with pytest.raises(StepFailed):
+        Executor(log_path=tmp_path / "log", target=target).run([Step("f", "F").add(Cmd("false"))])
+
+
+def test_nvidia_branches():
+    assert nvidia_branch_for("2684") == "open"      # RTX 4090
+    assert nvidia_branch_for("1f08") == "open"      # RTX 2060
+    assert nvidia_branch_for("1b80") == "580xx"     # GTX 1080
+    assert nvidia_branch_for("13c2") == "580xx"     # GTX 970
+    assert nvidia_branch_for("1184") == "470xx"     # GTX 770
+    assert nvidia_branch_for("0dc4") == "nouveau"   # GTS 450 (Fermi)
+
+
+def test_nvidia_kernel_params_and_kms_hook():
+    plan = build_plan(cfg(), hw(), PROFILES, CATALOG)
+    text = flat(plan)
+    assert "nvidia-drm.modeset=1" in text and "s/ kms//" in text
+    assert "nvidia-suspend" in plan.services
+
+
+def test_hybrid_laptop_broadcom():
+    pci = parse_lspci('00:02.0 "0300" "8086" "9bc4"\n01:00.0 "0302" "10de" "1f99"\n'
+                      '02:00.0 "0280" "14e4" "43b1"')
+    d = choose_drivers(pci, "intel", laptop=True, multilib=False)
+    for pkg in ("vulkan-intel", "nvidia-open-dkms", "nvidia-prime", "broadcom-wl-dkms",
+                "thermald", "xf86-input-libinput", "sof-firmware"):
+        assert pkg in d.packages
+    assert "lib32-nvidia-utils" not in d.packages
+
+
+def test_brave_is_default_browser():
+    plan = build_plan(cfg(), hw(), PROFILES, CATALOG)
+    mime = next(a for s in plan.steps for a in s.actions
+                if isinstance(a, WriteFile) and a.path == "/etc/xdg/mimeapps.list")
+    assert "x-scheme-handler/https=brave-browser.desktop" in mime.content

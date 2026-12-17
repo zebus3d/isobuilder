@@ -1,0 +1,10 @@
+name = "Hyprland"
+description = "Compositor Wayland en mosaico (tiling) con animaciones."
+order = 50
+display_manager = "sddm"
+packages = [
+  "hyprland", "sddm", "kitty", "wofi", "waybar", "mako", "xdg-desktop-portal-hyprland",
+  "polkit-kde-agent", "qt5-wayland", "qt6-wayland", "pipewire", "pipewire-pulse",
+  "wireplumber", "noto-fonts", "ttf-jetbrains-mono-nerd", "grim", "slurp", "wl-clipboard",
+]
+services = []

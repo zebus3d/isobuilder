@@ -1,0 +1,282 @@
+"""De InstallConfig + Hardware al plan completo de instalación (lista de pasos).
+
+No ejecuta nada: es una función pura, así que se prueba comparando los comandos generados.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from .actions import TARGET, Cmd, Step, WriteFile, chroot
+from .catalog import Catalog
+from .config import InstallConfig
+from .desktop import DesktopProfile
+from .disk import Layout, PlanError, build_disk_step
+from .drivers import TOUCHPAD_XORG, DriverPlan, choose_drivers
+from .hardware import Hardware
+
+BASE_PACKAGES = [
+    "base", "base-devel", "linux-firmware", "networkmanager", "sudo", "nano", "vim",
+    "man-db", "man-pages", "bash-completion", "git", "reflector", "pacman-contrib",
+    "dosfstools", "e2fsprogs", "ntfs-3g", "exfatprogs", "zram-generator", "terminus-font",
+]
+SHELL_PACKAGES = {"bash": [], "zsh": ["zsh", "zsh-completions"], "fish": ["fish"]}
+SHELL_PATH = {"bash": "/bin/bash", "zsh": "/usr/bin/zsh", "fish": "/usr/bin/fish"}
+VM_PACKAGES = {"kvm": ["qemu-guest-agent", "spice-vdagent"], "qemu": ["qemu-guest-agent", "spice-vdagent"],
+               "oracle": ["virtualbox-guest-utils"], "vmware": ["open-vm-tools"]}
+VM_SERVICES = {"kvm": ["qemu-guest-agent"], "qemu": ["qemu-guest-agent"],
+               "oracle": ["vboxservice"], "vmware": ["vmtoolsd"]}
+ENABLE_MULTILIB = r"/^#\[multilib\]/,/^#Include/ s/^#//"
+
+
+@dataclass
+class Plan:
+    steps: list[Step]
+    layout: Layout
+    packages: list[str] = field(default_factory=list)
+    services: list[str] = field(default_factory=list)
+    drivers: DriverPlan = field(default_factory=DriverPlan)
+
+    def destructive_commands(self) -> list[str]:
+        return [a.display() for s in self.steps for a in s.actions
+                if isinstance(a, Cmd) and a.destructive]
+
+
+def build_plan(cfg: InstallConfig, hw: Hardware, profiles: dict[str, DesktopProfile],
+               catalog: Catalog, post_scripts: list[str] | None = None) -> Plan:
+    errors = cfg.validate(hw.uefi)
+    if errors:
+        raise PlanError("\n".join(errors))
+    desktop = profiles.get(cfg.desktop)
+    if desktop is None:
+        raise PlanError(f"Escritorio desconocido: {cfg.desktop}")
+
+    disk_step, lay = build_disk_step(cfg, hw, label=cfg.distro_id)
+    selected = catalog.defaults() if cfg.software is None else cfg.software
+    sw_pkgs, sw_services, sw_repos = catalog.resolve(selected)
+    multilib = "multilib" in sw_repos
+    drivers = (choose_drivers(hw.pci, hw.cpu_vendor, hw.laptop, multilib, cfg.nvidia_driver)
+               if cfg.gpu_drivers else DriverPlan(packages=["linux-firmware"]))
+    packages = _packages(cfg, hw, lay, desktop, sw_pkgs, drivers)
+    services = _services(cfg, hw, lay, desktop, sw_services, drivers)
+
+    steps = [
+        _prepare_step(cfg, sw_repos),
+        disk_step,
+        Step("pacstrap", "Instalar los paquetes").add(Cmd("pacstrap", "-K", TARGET, *packages)),
+        _fstab_step(lay),
+        _locale_step(cfg),
+        _users_step(cfg),
+        _system_step(cfg, sw_repos, drivers, hw.laptop, catalog.mime_defaults(selected)),
+        _bootloader_step(cfg, hw, lay, drivers.kernel_params),
+    ]
+    if cfg.disk.snapshots:
+        steps.append(_snapshots_step())
+    steps.append(Step("services", "Activar servicios").add(*(chroot("systemctl", "enable", s)
+                                                            for s in services)))
+    if post_scripts:
+        steps.append(_post_step(post_scripts))
+    steps.append(Step("finish", "Terminar").add(Cmd("sync"),
+                                                *(Cmd("swapoff", s, check=False) for s in lay.swap),
+                                                Cmd("umount", "-R", TARGET, check=False)))
+    return Plan(steps=[s for s in steps if s.actions], layout=lay, packages=packages,
+                services=services, drivers=drivers)
+
+
+# --- piezas ------------------------------------------------------------------------------------
+
+
+def _packages(cfg: InstallConfig, hw: Hardware, lay: Layout, desktop: DesktopProfile,
+              software: list[str], drivers: DriverPlan) -> list[str]:
+    pkgs = list(BASE_PACKAGES)
+    pkgs += [cfg.kernel, f"{cfg.kernel}-headers"]
+    if hw.cpu_vendor in ("intel", "amd"):
+        pkgs.append(f"{hw.cpu_vendor}-ucode")
+    pkgs += SHELL_PACKAGES[cfg.shell]
+    fs = {lay.root_fs} | {p.filesystem for p in cfg.disk.partitions}
+    if "btrfs" in fs:
+        pkgs.append("btrfs-progs")
+    if "xfs" in fs:
+        pkgs.append("xfsprogs")
+    if cfg.bootloader == "grub":
+        pkgs.append("grub")
+        if hw.uefi:
+            pkgs.append("efibootmgr")
+        if lay.keeps_other_os:
+            pkgs.append("os-prober")
+    else:
+        pkgs.append("efibootmgr")
+    if cfg.disk.snapshots:
+        pkgs += ["snapper", "snap-pac", "grub-btrfs", "inotify-tools"]
+    pkgs += drivers.packages
+    pkgs += VM_PACKAGES.get(hw.virtual_machine, [])
+    pkgs += desktop.packages + software + cfg.extra_packages
+    return list(dict.fromkeys(p for p in pkgs if p))
+
+
+def _services(cfg: InstallConfig, hw: Hardware, lay: Layout, desktop: DesktopProfile,
+              software: list[str], drivers: DriverPlan) -> list[str]:
+    svcs = ["NetworkManager", "systemd-timesyncd", "fstrim.timer", "reflector.timer"]
+    if desktop.display_manager:
+        svcs.append(desktop.display_manager)
+    svcs += desktop.services + software + cfg.services
+    svcs += VM_SERVICES.get(hw.virtual_machine, [])
+    svcs += drivers.services
+    if cfg.disk.snapshots:
+        svcs += ["snapper-timeline.timer", "snapper-cleanup.timer", "grub-btrfsd"]
+    return list(dict.fromkeys(svcs))
+
+
+def _prepare_step(cfg: InstallConfig, repos: list[str]) -> Step:
+    """En el sistema live: hora, mirrors, llavero y repos extra antes de descargar nada."""
+    step = Step("prepare", "Preparar el entorno de instalación")
+    step.add(Cmd("timedatectl", "set-ntp", "true", check=False))
+    if cfg.mirror_country:
+        step.add(Cmd("reflector", "--country", cfg.mirror_country, "--protocol", "https",
+                     "--latest", "15", "--sort", "rate", "--save", "/etc/pacman.d/mirrorlist",
+                     check=False))
+    if "multilib" in repos:
+        step.add(Cmd("sed", "-i", ENABLE_MULTILIB, "/etc/pacman.conf"))
+    step.add(Cmd("pacman", "-Sy", "--noconfirm", "--needed", "archlinux-keyring", check=False))
+    return step
+
+
+def _fstab_step(lay: Layout) -> Step:
+    return Step("fstab", "Generar fstab").add(Cmd("genfstab", "-U", TARGET, stdout_to="/etc/fstab"))
+
+
+def _locale_step(cfg: InstallConfig) -> Step:
+    locales = list(dict.fromkeys([cfg.locale, "en_US.UTF-8"]))
+    step = Step("locale", "Idioma, teclado y hora")
+    step.add(WriteFile("/etc/locale.gen", "".join(f"{loc} UTF-8\n" for loc in locales), append=True),
+             chroot("locale-gen"),
+             WriteFile("/etc/locale.conf", f"LANG={cfg.locale}\n"),
+             WriteFile("/etc/vconsole.conf", f"KEYMAP={cfg.keymap}\nFONT=ter-v22n\n"),
+             WriteFile("/etc/X11/xorg.conf.d/00-keyboard.conf",
+                       'Section "InputClass"\n    Identifier "system-keyboard"\n'
+                       '    MatchIsKeyboard "on"\n'
+                       f'    Option "XkbLayout" "{cfg.xkb_layout}"\nEndSection\n'),
+             chroot("ln", "-sf", f"/usr/share/zoneinfo/{cfg.timezone}", "/etc/localtime"),
+             chroot("hwclock", "--systohc", check=False),
+             WriteFile("/etc/hostname", f"{cfg.hostname}\n"),
+             WriteFile("/etc/hosts", "127.0.0.1 localhost\n::1 localhost\n"
+                                     f"127.0.1.1 {cfg.hostname}.localdomain {cfg.hostname}\n"))
+    return step
+
+
+def _users_step(cfg: InstallConfig) -> Step:
+    u = cfg.user
+    step = Step("users", "Usuarios")
+    groups = "wheel" if u.sudo else "users"
+    step.add(chroot("useradd", "-m", "-G", groups, "-s", SHELL_PATH[cfg.shell],
+                    *(("-c", u.full_name) if u.full_name else ()), u.username))
+    step.add(_set_password(u.username, u.password, u.password_hash))
+    if u.sudo:
+        step.add(WriteFile("/etc/sudoers.d/10-wheel", "%wheel ALL=(ALL:ALL) ALL\n", mode=0o440))
+    if cfg.lock_root:
+        step.add(chroot("passwd", "-l", "root"))
+    else:
+        step.add(_set_password("root", cfg.root_password, cfg.root_password_hash))
+    return step
+
+
+def _set_password(user: str, password: str, password_hash: str) -> Cmd:
+    if password_hash:
+        return chroot("chpasswd", "-e", stdin=f"{user}:{password_hash}\n", secret_stdin=True)
+    return chroot("chpasswd", stdin=f"{user}:{password}\n", secret_stdin=True)
+
+
+def _system_step(cfg: InstallConfig, repos: list[str], drivers: DriverPlan, laptop: bool,
+                 mime: dict[str, str]) -> Step:
+    step = Step("system", "Ajustes del sistema")
+    step.add(WriteFile("/etc/systemd/zram-generator.conf",
+                       "[zram0]\nzram-size = min(ram / 2, 8192)\ncompression-algorithm = zstd\n")
+             if cfg.disk.swap == "zram" else WriteFile("/etc/systemd/zram-generator.conf", ""))
+    step.add(chroot("sed", "-i", "s/^#Color/Color/; s/^#ParallelDownloads.*/ParallelDownloads = 5/",
+                    "/etc/pacman.conf"))
+    if "multilib" in repos:
+        step.add(chroot("sed", "-i", ENABLE_MULTILIB, "/etc/pacman.conf"))
+    if drivers.remove_kms_hook:
+        step.add(chroot("sed", "-i", "/^HOOKS=/ s/ kms//", "/etc/mkinitcpio.conf"))
+    if laptop:
+        step.add(WriteFile("/etc/X11/xorg.conf.d/30-touchpad.conf", TOUCHPAD_XORG))
+    if mime:
+        step.add(WriteFile("/etc/xdg/mimeapps.list", "[Default Applications]\n"
+                           + "".join(f"{k}={v}\n" for k, v in mime.items())))
+    step.add(chroot("mkinitcpio", "-P"))
+    return step
+
+
+def _bootloader_step(cfg: InstallConfig, hw: Hardware, lay: Layout, kernel_params: list[str]) -> Step:
+    step = Step("bootloader", "Gestor de arranque")
+    extra = " ".join(kernel_params)
+    if cfg.bootloader == "systemd-boot":
+        options = f"root=PARTUUID={lay.root_partuuid} rw"
+        if lay.btrfs_subvol:
+            options += f" rootflags=subvol={lay.btrfs_subvol}"
+        if extra:
+            options += " " + extra
+        entry = (f"title   {cfg.distro_name}\nlinux   /vmlinuz-{cfg.kernel}\n"
+                 f"initrd  /initramfs-{cfg.kernel}.img\noptions {options}\n")
+        step.add(chroot("bootctl", f"--esp-path={lay.esp_mount}", "install"),
+                 WriteFile(f"{lay.esp_mount}/loader/loader.conf",
+                           f"default {cfg.distro_id}.conf\ntimeout 3\nconsole-mode max\neditor no\n"),
+                 WriteFile(f"{lay.esp_mount}/loader/entries/{cfg.distro_id}.conf", entry),
+                 WriteFile(f"{lay.esp_mount}/loader/entries/{cfg.distro_id}-fallback.conf",
+                           entry.replace(f"initramfs-{cfg.kernel}.img",
+                                         f"initramfs-{cfg.kernel}-fallback.img")
+                                .replace(cfg.distro_name, f"{cfg.distro_name} (fallback)", 1)))
+        return step
+
+    sed = [f's/^GRUB_DISTRIBUTOR=.*/GRUB_DISTRIBUTOR="{_sed_escape(cfg.distro_name)}"/']
+    if extra:
+        sed.append(f's/^GRUB_CMDLINE_LINUX_DEFAULT="\\(.*\\)"/GRUB_CMDLINE_LINUX_DEFAULT="\\1 {extra}"/')
+    if lay.keeps_other_os:
+        sed.append("s/^#\\?GRUB_DISABLE_OS_PROBER=.*/GRUB_DISABLE_OS_PROBER=false/")
+    step.add(chroot("sed", "-i", "; ".join(sed), "/etc/default/grub"))
+    if hw.uefi:
+        step.add(chroot("grub-install", "--target=x86_64-efi", f"--efi-directory={lay.esp_mount}",
+                        f"--bootloader-id={cfg.distro_id}"))
+        if not lay.keeps_other_os:
+            # Copia en EFI/BOOT/BOOTX64.EFI: arranca aunque la placa olvide la entrada de NVRAM.
+            step.add(chroot("grub-install", "--target=x86_64-efi", f"--efi-directory={lay.esp_mount}",
+                            "--removable", check=False))
+    else:
+        step.add(chroot("grub-install", "--target=i386-pc", lay.boot_disk))
+    step.add(chroot("grub-mkconfig", "-o", "/boot/grub/grub.cfg"))
+    return step
+
+
+def _snapshots_step() -> Step:
+    """snapper sobre @snapshots ya montado en /.snapshots (sin `snapper create-config`, que
+    crearía su propio subvolumen y chocaría con el nuestro)."""
+    cfg_path = "/etc/snapper/configs/root"
+    return Step("snapshots", "Snapshots (snapper)").add(
+        chroot("cp", "/usr/share/snapper/config-templates/default", cfg_path),
+        chroot("sed", "-i",
+               's|^SUBVOLUME=.*|SUBVOLUME="/"|; s|^ALLOW_GROUPS=.*|ALLOW_GROUPS="wheel"|; '
+               's|^TIMELINE_LIMIT_HOURLY=.*|TIMELINE_LIMIT_HOURLY="5"|; '
+               's|^TIMELINE_LIMIT_DAILY=.*|TIMELINE_LIMIT_DAILY="7"|; '
+               's|^TIMELINE_LIMIT_WEEKLY=.*|TIMELINE_LIMIT_WEEKLY="0"|; '
+               's|^TIMELINE_LIMIT_MONTHLY=.*|TIMELINE_LIMIT_MONTHLY="0"|; '
+               's|^TIMELINE_LIMIT_YEARLY=.*|TIMELINE_LIMIT_YEARLY="0"|',
+               cfg_path),
+        WriteFile("/etc/conf.d/snapper", 'SNAPPER_CONFIGS="root"\n'),
+        chroot("chmod", "750", "/.snapshots"),
+        chroot("chown", ":wheel", "/.snapshots"),
+    )
+
+
+def _post_step(scripts: list[str]) -> Step:
+    step = Step("post", "Scripts de la distro")
+    for i, script in enumerate(scripts):
+        name = f"/root/isoinstall-post-{i:02d}-{Path(script).name}"
+        step.add(Cmd("install", "-m", "700", script, TARGET + name),
+                 chroot("bash", name),
+                 Cmd("rm", "-f", TARGET + name))
+    return step
+
+
+def _sed_escape(text: str) -> str:
+    return text.replace("\\", "\\\\").replace("/", "\\/").replace("&", "\\&").replace('"', '\\"')

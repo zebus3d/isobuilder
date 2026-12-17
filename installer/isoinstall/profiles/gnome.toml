@@ -1,0 +1,9 @@
+name = "GNOME"
+description = "Escritorio GNOME con sus aplicaciones básicas."
+order = 30
+display_manager = "gdm"
+packages = [
+  "gnome", "gnome-tweaks", "pipewire", "pipewire-pulse", "wireplumber",
+  "noto-fonts", "noto-fonts-emoji", "bluez", "bluez-utils",
+]
+services = ["bluetooth"]

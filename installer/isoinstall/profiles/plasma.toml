@@ -1,0 +1,11 @@
+name = "KDE Plasma"
+description = "Plasma limpio, como lo entrega KDE."
+order = 10
+display_manager = "plasmalogin"
+packages = [
+  "plasma-meta", "konsole", "dolphin", "kate", "ark", "spectacle",
+  "gwenview", "okular", "kcalc", "partitionmanager", "ffmpegthumbs", "kdegraphics-thumbnailers",
+  "xdg-desktop-portal-kde", "pipewire", "pipewire-pulse", "wireplumber",
+  "noto-fonts", "noto-fonts-emoji", "noto-fonts-cjk", "bluez", "bluez-utils",
+]
+services = ["bluetooth"]

@@ -1,0 +1,6 @@
+name = "Sin escritorio"
+description = "Solo consola: un servidor o para montarlo tú a mano."
+order = 90
+display_manager = ""
+packages = []
+services = ["sshd"]
