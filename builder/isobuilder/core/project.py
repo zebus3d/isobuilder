@@ -21,7 +21,7 @@ class ProjectError(ValueError):
 
 
 def make_id(name: str) -> str:
-    """«Mi Distro Ñandú» → «mi-distro-nandu»: identificador válido a partir del nombre visible."""
+    """«Mi Distro Española» → «mi-distro-espanola»: identificador válido a partir del nombre visible."""
     import unicodedata
     plain = unicodedata.normalize("NFKD", name).encode("ascii", "ignore").decode().lower()
     out = re.sub(r"[^a-z0-9]+", "-", plain).strip("-")[:31].strip("-")

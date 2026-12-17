@@ -41,19 +41,19 @@ def window(app, tmp_path, monkeypatch):
     w.close()
 
 
-def create(window, tmp_path, name="Prueba Ñandú"):
+def create(window, tmp_path, name="Prueba Española"):
     window.welcome.name.setText(name)
     window.welcome.folder = tmp_path / "proyectos"
     window.welcome._create()
     QApplication.processEvents()
-    return tmp_path / "proyectos" / "prueba-nandu" / "distro.toml"
+    return tmp_path / "proyectos" / "prueba-espanola" / "distro.toml"
 
 
 def test_welcome_creates_project_and_guides(window, tmp_path):
     assert window.root.currentWidget() is window.welcome
     assert not window.welcome.create_btn.isEnabled()          # sin nombre no se puede
     toml = create(window, tmp_path)
-    assert toml.is_file() and window.project.id == "prueba-nandu"
+    assert toml.is_file() and window.project.id == "prueba-espanola"
     assert window.root.currentIndex() == 1
     assert window.step_label.text() == "Paso 1 de 5"
     assert window.next_btn.text() == "Siguiente: Programas →"
@@ -121,4 +121,4 @@ def test_hostinfo_and_make_id(tmp_path):
     assert (h.locale, h.keymap, h.xkb_layout, h.timezone) == ("es_PY.UTF-8", "es", "es", "Europe/Madrid")
     if Path("/usr/share/zoneinfo/zone.tab").exists():
         assert h.mirror_country == "Spain"
-    assert make_id("Mi Distro Ñandú") == "mi-distro-nandu" and make_id("123") == "d123"
+    assert make_id("Mi Distro Española") == "mi-distro-espanola" and make_id("123") == "d123"
