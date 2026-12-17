@@ -109,7 +109,7 @@ def legend(segs: list[Segment], new_color: str = "") -> Text:
             out.append("   ")
         out.append("■ ", style=new_color if s.kind == NEW and new_color else STYLE[s.kind])
         out.append(s.label, style="bold" if s.kind == NEW else "")
-        out.append(f" {human_size(s.size)}", style="dim")
+        out.append(f"\u00a0{human_size(s.size)}", style="dim")   # no se come el espacio
     return out
 
 

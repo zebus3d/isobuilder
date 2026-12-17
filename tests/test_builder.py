@@ -237,6 +237,9 @@ def test_own_pkgbuilds_go_in_the_iso_checked(project, releng, tmp_path):
     item = cat.item("miapp")
     assert item.default and item.packages == ["miapp"] and item.description == 'Mi «app» de fotos'
     assert not cat.item("miapp-ia").default                   # el extra, a elegir
+    own = cat.categories[0]                                   # lo propio, lo primero
+    assert own.id == "own" and own.name == f"Programas de {again.name}"
+    assert [i.name for i in own.items] == ["Miapp", "Miapp IA"]
     assert "brave" in cat.defaults()                          # el resto del catálogo, igual
 
 

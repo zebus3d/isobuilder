@@ -162,6 +162,26 @@ class OwnPackage:
     name: str
     description: str
     main: bool = True       # en una receta con varios paquetes, solo el primero; los demás son extras
+    title: str = ""         # nombre para la gente («WPS Radar»), no el del paquete
+
+    def __post_init__(self) -> None:
+        self.title = self.title or pretty_name(self.name)
+
+
+def pretty_name(pkg: str) -> str:
+    """«dolphin-video-tools» → «Dolphin Video Tools»; las siglas cortas, en mayúsculas («MMD»)."""
+    return " ".join(w.upper() if len(w) <= 3 else w.capitalize() for w in pkg.split("-"))
+
+
+def _desktop_names(pkgdir: Path) -> dict[str, str]:
+    """El Name= de los .desktop que acompañan a la receta, por nombre de fichero (butaca → Butaca)."""
+    names = {}
+    for f in pkgdir.glob("*.desktop"):
+        for line in f.read_text(errors="replace").splitlines():
+            if line.startswith("Name="):
+                names[f.stem] = line[5:].strip()
+                break
+    return names
 
 
 # Lo que empieza así es una dependencia de otro programa, no algo que el usuario elija.
@@ -181,6 +201,15 @@ def srcinfo(pkgdir: Path) -> list[OwnPackage]:
             pkgs.append(OwnPackage(value, desc, main=not pkgs))
         elif key == "pkgdesc" and pkgs:
             pkgs[-1].description = value
+    # Nombre visible: el del .desktop si lo hay; un extra (myprinter-ia) lleva el del principal
+    # delante («MyPrinter IA»).
+    names = _desktop_names(pkgdir)
+    for p in pkgs:
+        if p.name in names:
+            p.title = names[p.name]
+        elif not p.main and pkgs[0].name in names and p.name.startswith(pkgs[0].name + "-"):
+            rest = p.name[len(pkgs[0].name) + 1:]
+            p.title = f"{names[pkgs[0].name]} {pretty_name(rest)}"
     return pkgs
 
 

@@ -115,6 +115,7 @@ Screen {
 
 .field-label {
     margin-top: 1;
+    margin-bottom: 0;
     color: $foreground-muted;
 }
 
@@ -152,7 +153,7 @@ Screen {
 
 .row {
     height: auto;
-    margin-top: 1;
+    margin: 1 0;
 }
 
 .row > Button {
@@ -160,7 +161,7 @@ Screen {
 }
 
 .switch-label {
-    padding: 1 1;
+    padding: 0 1;
     width: 1fr;
 }
 
@@ -171,22 +172,55 @@ Select, Input {
     max-width: 96;
 }
 
-Input, SelectCurrent {
+/* Campos de una sola línea: fondo sutil y una raya de acento a la izquierda al enfocar. */
+Input {
+    height: 1;
+    border: none;
+    padding: 0 2;
     background: $surface;
-    border: tall $surface;
 }
 
-Input:focus, Select:focus > SelectCurrent {
-    border: tall $primary;
+Input:focus {
+    background: $panel;
+    border-left: outer $primary;
+    padding: 0 2 0 1;
+}
+
+Select {
+    height: auto;
+}
+
+SelectCurrent {
+    height: 1;
+    border: none;
+    padding: 0 2;
+    background: $surface;
+}
+
+Select:focus > SelectCurrent {
+    background: $panel;
+    border-left: outer $primary;
+    padding: 0 2 0 1;
+}
+
+SelectCurrent Static#label {
+    height: 1;
+}
+
+SelectOverlay {
+    border: none;
+    background: $panel;
 }
 
 Switch {
+    height: 1;
+    border: none;
+    padding: 0;
     background: $background;
-    border: tall $background;
 }
 
 Switch:focus {
-    border: tall $primary;
+    background: $panel;
 }
 
 RadioSet {
@@ -202,11 +236,12 @@ RadioSet:focus {
     background: $panel;
 }
 
+/* Botones finos: una línea, sin bisel. */
 Button {
     border: none;
-    height: 3;
-    min-width: 14;
-    padding: 0 3;
+    height: 1;
+    min-width: 10;
+    padding: 0 2;
     background: $panel;
     color: $foreground;
     text-style: none;

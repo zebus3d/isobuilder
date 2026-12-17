@@ -25,6 +25,9 @@ class SoftwareStep(StepPanel):
             yield Button("Ninguno", id="sw-none")
         for cat in self.state.catalog.categories:
             with Collapsible(title=cat.name, collapsed=False, id=f"cat-{cat.id}"):
+                if cat.id == "own":
+                    yield Static("Hechos para esta distro. Ninguno es obligatorio: deja marcados "
+                                 "solo los que quieras.", classes="step-help")
                 yield SelectionList(*(Selection(f"[b]{i.name}[/b]  [dim]{i.description}[/dim]", i.id)
                                       for i in cat.items), id=f"sel-{cat.id}", classes="catalog")
         yield field_label("Otros paquetes (separados por espacios)",
@@ -56,6 +59,11 @@ class SoftwareStep(StepPanel):
     def _summary(self) -> None:
         sel = self._selected()
         pkgs, _, repos = self.state.catalog.resolve(sel)
+        chosen = set(sel)
+        for cat in self.state.catalog.categories:
+            n = sum(1 for i in cat.items if i.id in chosen)
+            self.query_one(f"#cat-{cat.id}", Collapsible).title = \
+                f"{cat.name}  ·  {n} de {len(cat.items)}"
         text = f"{len(sel)} programas elegidos ({len(pkgs)} paquetes)."
         if "multilib" in repos:
             text += " Se activará el repositorio multilib (32 bits)."

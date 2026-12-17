@@ -118,21 +118,27 @@ def _overlay_templates(air: Path, p: Project) -> None:
     (air / "etc/vconsole.conf").write_text(f"KEYMAP={p.live_keymap}\nFONT=ter-v22n\n")
 
 
-def own_category(catalog_text: str, programs: list) -> str:
-    """Añade al catálogo «Mis programas» con los paquetes propios que no estén ya en él. El
-    principal de cada receta va marcado de serie; los extras de la misma receta (myprinter-ia),
-    desmarcados. Lo que ya aparece en el catálogo se respeta tal cual."""
+def own_category(catalog_text: str, programs: list, distro_name: str = "") -> str:
+    """Pone al principio del catálogo «Programas de <distro>» con los paquetes propios que no
+    estén ya en él. Cada uno es opcional en el instalador; el principal de cada receta va marcado
+    de serie y los extras de la misma receta (myprinter-ia), desmarcados. Lo que ya aparece en el
+    catálogo se respeta tal cual."""
     listed = {pkg for item in parse_catalog(tomllib.loads(catalog_text)).items() for pkg in item.packages}
     new = [p for p in programs if p.name not in listed]
     if not new:
         return catalog_text
     q = json.dumps   # una cadena JSON es una cadena básica válida en TOML
-    out = [catalog_text.rstrip("\n"), "", "[[category]]", 'id = "own"', 'name = "Mis programas"']
+    title = f"Programas de {distro_name}" if distro_name else "Mis programas"
+    block = ["[[category]]", 'id = "own"', f"name = {q(title)}"]
     for prog in new:
-        out += ["", "[[category.item]]", f"id = {q(prog.name)}", f"name = {q(prog.name)}",
-                f"description = {q(prog.description)}", f"packages = [{q(prog.name)}]",
-                f"default = {'true' if getattr(prog, 'main', True) else 'false'}"]
-    return "\n".join(out) + "\n"
+        block += ["", "[[category.item]]", f"id = {q(prog.name)}",
+                  f"name = {q(getattr(prog, 'title', '') or prog.name)}",
+                  f"description = {q(prog.description)}", f"packages = [{q(prog.name)}]",
+                  f"default = {'true' if getattr(prog, 'main', True) else 'false'}"]
+    # Primero de la lista: es lo propio de la distro y lo que más interesa ver.
+    lines = catalog_text.rstrip("\n").splitlines()
+    first = next((i for i, l in enumerate(lines) if l.strip() == "[[category]]"), len(lines))
+    return "\n".join(lines[:first] + block + [""] + lines[first:]) + "\n"
 
 
 def _installer_data(air: Path, p: Project, catalog_src: Path | None, plasma_profile: bool,
@@ -146,7 +152,7 @@ def _installer_data(air: Path, p: Project, catalog_src: Path | None, plasma_prof
                     "defaults": defaults, "theme": p.installer_theme}
     (etc / "project.json").write_text(json.dumps(project_json, indent=2, ensure_ascii=False))
     if catalog_src and catalog_src.is_file():
-        (etc / "catalog.toml").write_text(own_category(catalog_src.read_text(), own_programs))
+        (etc / "catalog.toml").write_text(own_category(catalog_src.read_text(), own_programs, p.name))
     if plasma_profile:
         prof = etc / "profiles"
         prof.mkdir(exist_ok=True)
