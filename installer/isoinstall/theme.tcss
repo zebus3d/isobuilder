@@ -322,6 +322,23 @@ SelectionList.catalog {
     background: $surface;
 }
 
+/* El cursor (fila azul) solo en la lista que tiene el foco, la última en la que se hizo clic;
+   en las demás no se pinta. La lista activa no cambia de fondo: solo se ve su cursor. */
+SelectionList.catalog > .option-list--option-highlighted {
+    background: transparent;
+    color: $foreground;
+    text-style: none;
+}
+
+SelectionList.catalog:focus {
+    background-tint: $foreground 0%;
+}
+
+SelectionList.catalog:focus > .option-list--option-highlighted {
+    background: $block-cursor-background;
+    color: $block-cursor-foreground;
+}
+
 Collapsible {
     background: $surface;
     border: none;
