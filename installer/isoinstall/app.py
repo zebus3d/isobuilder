@@ -13,6 +13,7 @@ import argparse
 import json
 import os
 import sys
+import time
 from pathlib import Path
 
 from textual.app import App, ComposeResult
@@ -68,6 +69,7 @@ class IsoInstallApp(App):
     def __init__(self, cfg: InstallConfig, hw: hardware.Hardware, catalog: Catalog, dry_run: bool,
                  project: dict, detect_location: bool = False) -> None:
         super().__init__()
+        self.opened = time.monotonic()          # el tiempo total se cuenta desde aquí
         self.cfg = cfg
         self.hw = hw
         self.catalog = catalog

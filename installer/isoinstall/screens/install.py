@@ -9,6 +9,7 @@ from __future__ import annotations
 import subprocess
 import time
 
+from rich.table import Table
 from rich.text import Text
 from textual import work
 from textual.app import ComposeResult
@@ -43,7 +44,11 @@ class InstallScreen(Screen):
         self.status = {s.key: "pending" for s in plan.steps}
         self.titles = {s.key: s.title for s in plan.steps}
         self.executor: Executor | None = None
-        self.started = time.monotonic()
+        self.started = time.monotonic()            # empieza la instalación
+        self.opened = self.started                 # se abrió el instalador (on_mount lo corrige)
+        self.ended: float | None = None            # al terminar, el reloj se para
+        self.step_start: dict[str, float] = {}     # cuándo empezó cada paso
+        self.step_time: dict[str, float] = {}      # cuánto tardó cada paso ya terminado
         self.current = ""
         self.log_lines: list[str] = []     # todo lo escrito en el log (el RichLog oculto no lo pinta aún)
 
@@ -59,7 +64,9 @@ class InstallScreen(Screen):
                 with Vertical(id="install-now", classes="banner"):
                     yield Static("", id="now-title")
                     yield Static("", id="now-detail")
-                    yield ProgressBar(total=len(self.plan.steps), show_eta=False, id="progress")
+                    with Horizontal(id="progress-row"):   # la barra y el tiempo del paso en marcha
+                        yield ProgressBar(total=len(self.plan.steps), show_eta=False, id="progress")
+                        yield Static("", id="install-clock")
                 yield Static("", id="install-tip", classes="step-help")
                 yield Static("", id="install-result", classes="banner")
                 yield RichLog(id="log", markup=False, wrap=True, max_lines=5000)
@@ -82,6 +89,7 @@ class InstallScreen(Screen):
         for wid in ("#shell", "#quit", "#poweroff", "#reboot"):
             self.query_one(wid).display = False
         self.query_one("#now-title", Static).update(Text("Preparando…", style="bold"))
+        self.opened = getattr(self.app, "opened", self.started)
         self._tick()
         self.set_interval(1, self._tick)
         self.set_interval(12, self._next_tip)
@@ -95,17 +103,47 @@ class InstallScreen(Screen):
         ol = self.query_one("#steps-list", OptionList)
         ol.clear_options()
         for s in self.plan.steps:
-            icon, style = ICONS[self.status[s.key]]
-            text = Text.assemble((f" {icon}  ", style), (s.title, "bold" if self.status[s.key] == "running"
-                                                         else "dim" if self.status[s.key] == "pending"
-                                                         else ""))
-            ol.add_option(Option(text, id=s.key))
+            ol.add_option(Option(self._step_prompt(s.key), id=s.key))
+
+    def _step_seconds(self, key: str) -> float | None:
+        if key in self.step_time:
+            return self.step_time[key]
+        if key in self.step_start:
+            return (self.ended or time.monotonic()) - self.step_start[key]
+        return None
+
+    def _step_prompt(self, key: str) -> Table:
+        """Icono, nombre del paso y, a la derecha, lo que tardó (o lleva, si está en marcha)."""
+        status = self.status[key]
+        icon, style = ICONS[status]
+        title = Text.assemble((f" {icon}  ", style), (self.titles[key], "bold" if status == "running"
+                                                     else "dim" if status == "pending" else ""))
+        secs = self._step_seconds(key)
+        grid = Table.grid(expand=True)
+        grid.add_column(ratio=1)
+        grid.add_column(justify="right", no_wrap=True)
+        grid.add_row(title, Text(self._clock(secs) if secs is not None else "",
+                                 style="bold" if status == "running" else "dim"))
+        return grid
+
+    @staticmethod
+    def _clock(seconds: float) -> str:
+        h, rest = divmod(int(seconds), 3600)
+        m, s = divmod(rest, 60)
+        return f"{h}:{m:02d}:{s:02d}" if h else f"{m}:{s:02d}"
 
     def _tick(self) -> None:
-        mins, secs = divmod(int(time.monotonic() - self.started), 60)
+        now = self.ended or time.monotonic()
         done = sum(1 for v in self.status.values() if v == "done")
         self.query_one("#topbar-step", Static).update(
-            f"{done} de {len(self.status)} pasos  ·  {mins}:{secs:02d}")
+            f"{done} de {len(self.status)} pasos  ·  tiempo total {self._clock(now - self.opened)}")
+        running = next((k for k, v in self.status.items() if v == "running"), None)
+        clock = self.query_one("#install-clock", Static)
+        clock.update(f"este paso {self._clock(now - self.step_start[running])}"
+                     if running in self.step_start else "")
+        if running:
+            self.query_one("#steps-list", OptionList).replace_option_prompt(
+                running, self._step_prompt(running))
 
     def _next_tip(self) -> None:
         self.tip = (self.tip + 1) % len(TIPS)
@@ -131,6 +169,7 @@ class InstallScreen(Screen):
     def _on_event(self, ev: Event) -> None:
         if ev.kind == "step-start":
             self.status[ev.step] = "running"
+            self.step_start[ev.step] = time.monotonic()
             self.current = ev.text
             self._render_steps()
             self.query_one("#now-title", Static).update(
@@ -139,6 +178,8 @@ class InstallScreen(Screen):
             self._log(f"━━ {ev.text} ━━")
         elif ev.kind == "step-done":
             self.status[ev.step] = "done"
+            if ev.step in self.step_start:
+                self.step_time[ev.step] = time.monotonic() - self.step_start[ev.step]
             self._render_steps()
             self.query_one("#progress", ProgressBar).progress = ev.index + 1
             self._tick()
@@ -151,6 +192,8 @@ class InstallScreen(Screen):
                                                                   no_wrap=True, overflow="ellipsis"))
         elif ev.kind == "failed":
             self.status[ev.step] = "failed"
+            if ev.step in self.step_start:
+                self.step_time[ev.step] = time.monotonic() - self.step_start[ev.step]
             self._render_steps()
 
     def _log(self, line: str) -> None:
@@ -158,7 +201,10 @@ class InstallScreen(Screen):
         self.query_one("#log", RichLog).write(line)
 
     def _finished(self, ok: bool, error: str) -> None:
+        self.ended = time.monotonic()
         self._tick()
+        took = (f"\n\nTiempo total: {self._clock(self.ended - self.opened)} desde que abriste el "
+                f"instalador (la instalación en sí: {self._clock(self.ended - self.started)}).")
         self.query_one("#install-now").display = False
         self.query_one("#install-tip").display = False
         result = self.query_one("#install-result", Static)
@@ -168,6 +214,7 @@ class InstallScreen(Screen):
             result.update(Text.assemble(
                 ("✓  Instalación terminada\n\n", "bold green"),
                 f"{name} ya está instalado. Quita el USB y reinicia para empezar a usarlo.",
+                (took, "dim"),
                 ("\n(Modo prueba: no se ha tocado ningún disco.)" if self.dry_run else "", "dim")))
         else:
             for k, v in self.status.items():

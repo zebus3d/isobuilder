@@ -5,11 +5,12 @@ from pathlib import Path
 from rich.table import Table
 from textual.app import ComposeResult
 from textual.containers import Horizontal
-from textual.widgets import Button, Input, Static
+from textual.widgets import Button, Checkbox, Static
 
 from ..backend.disk import PlanError
 from ..backend.plan import Plan
-from .base import StepPanel, field_label
+from ..backend.hardware import human_size
+from .base import StepPanel
 
 
 class SummaryStep(StepPanel):
@@ -20,8 +21,7 @@ class SummaryStep(StepPanel):
         yield from self.heading()
         yield Static("", id="summary", classes="card")
         yield Static("", id="danger", classes="notice danger")
-        yield field_label("", "")
-        yield Input(id="confirm")
+        yield Checkbox("", id="confirm")
         with Horizontal(classes="row"):
             yield Button("Exportar configuración (JSON)", id="export",
                          tooltip="Guarda las elecciones (sin contraseñas) para repetir la instalación "
@@ -72,13 +72,18 @@ class SummaryStep(StepPanel):
         self.query_one("#danger").display = bool(danger)
         self.query_one("#danger", Static).update(
             "[b]Se borrarán datos con estas operaciones:[/b]\n" + "\n".join(f"\u00a0\u00a0{c}" for c in danger))
-        confirm = self.query_one("#confirm", Input)
+        # Confirmar con una casilla que dice en palabras qué se borra (antes había que escribir
+        # el nombre del disco: un trámite que no explica nada).
+        confirm = self.query_one("#confirm", Checkbox)
         confirm.display = bool(danger)
-        confirm.value = ""
-        self.confirm_word = d.device if d.mode == "auto" else "INSTALAR"
-        confirm.placeholder = f"Escribe {self.confirm_word} para confirmar"
-        self.query(".field-label").last().update(
-            f"Para continuar escribe [b]{self.confirm_word}[/b]" if danger else "")
+        confirm.value = False
+        disk = hw.disk(d.device)
+        if d.mode == "auto" and disk:
+            what = f"Sí, borrar todo lo que hay en {disk.model or disk.path} ({human_size(disk.size)}) " \
+                   f"e instalar {cfg.distro_name}"
+        else:
+            what = f"Sí, hacer estos cambios en el disco e instalar {cfg.distro_name}"
+        confirm.label = what
 
     def on_button_pressed(self, event: Button.Pressed) -> None:
         if event.button.id == "export":
@@ -89,7 +94,6 @@ class SummaryStep(StepPanel):
     def save(self, cfg) -> list[str]:
         if self.plan is None:
             return ["Corrige los pasos anteriores."]
-        if self.plan.destructive_commands() and \
-                self.query_one("#confirm", Input).value.strip() != self.confirm_word:
-            return [f"Escribe {self.confirm_word} para confirmar."]
+        if self.plan.destructive_commands() and not self.query_one("#confirm", Checkbox).value:
+            return ["Marca la casilla de confirmación para instalar."]
         return []

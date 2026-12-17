@@ -1,7 +1,7 @@
 """Recorre el asistente completo con el piloto de Textual, en modo demo (nada real)."""
 
 import pytest
-from textual.widgets import Input, RadioButton, Select
+from textual.widgets import Checkbox, Input, RadioButton, Select
 
 from isoinstall.app import IsoInstallApp, demo_hardware, initial_config
 from isoinstall.backend.catalog import load_catalog
@@ -44,11 +44,11 @@ async def test_full_wizard_dry_run(mode, tmp_path, monkeypatch):
         app.query_one("#pass2", Input).value = "x"
         await goto_next(pilot)                   # → resumen
         assert app.index == 8
-        word = app.panels[8].confirm_word
-        assert word == ("/dev/sda" if mode == "auto" else "INSTALAR")
+        label = str(app.query_one("#confirm", Checkbox).label)
+        assert ("Crucial MX500" in label) == (mode == "auto"), label
         await goto_next(pilot)                   # sin confirmar: no avanza
         assert not isinstance(app.screen, InstallScreen)
-        app.query_one("#confirm", Input).value = word
+        app.query_one("#confirm", Checkbox).value = True
         await goto_next(pilot)
         assert isinstance(app.screen, InstallScreen)
         await app.workers.wait_for_complete()

@@ -347,8 +347,14 @@ OptionList#desktops > .option-list--option {
     padding: 0 2;
 }
 
+/* El elegido tiene que verse de un vistazo: fondo del color principal, no un gris sobre gris. */
 OptionList#desktops > .option-list--option-highlighted {
-    background: $panel;
+    background: $primary 30%;
+    color: $foreground;
+}
+
+OptionList#desktops:focus > .option-list--option-highlighted {
+    background: $primary 40%;
 }
 
 /* --- pantalla de instalación --------------------------------------------------------------- */
@@ -358,7 +364,7 @@ OptionList#desktops > .option-list--option-highlighted {
 }
 
 #steps-list {
-    width: 40;
+    width: 48;
     height: 1fr;
     border: none;
     background: $surface;
@@ -393,8 +399,18 @@ OptionList#desktops > .option-list--option-highlighted {
     margin-bottom: 1;
 }
 
+#progress-row {
+    height: auto;
+}
+
 #progress {
-    width: 100%;
+    width: 1fr;
+}
+
+#install-clock {
+    width: auto;
+    margin-left: 2;
+    color: $foreground-muted;
 }
 
 #progress Bar {

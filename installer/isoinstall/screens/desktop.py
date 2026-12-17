@@ -20,13 +20,23 @@ class DesktopStep(StepPanel):
         ol = self.query_one("#desktops", OptionList)
         ol.clear_options()
         ids = list(self.state.profiles)
-        for pid, prof in self.state.profiles.items():
-            ol.add_option(Option(f"[b]{prof.name}[/b]\n[dim]{prof.description}[/dim]\n", id=pid))
+        for pid in ids:
+            ol.add_option(Option(self._prompt(pid, pid == cfg.desktop), id=pid))
         if cfg.desktop in ids:
             ol.highlighted = ids.index(cfg.desktop)
         self._detail(cfg.desktop)
 
+    def _prompt(self, pid: str, chosen: bool) -> str:
+        """«●» para el elegido (que además lleva fondo del color principal) y «○» para el resto."""
+        prof = self.state.profiles[pid]
+        mark = "[b]●[/b]" if chosen else "[dim]○[/dim]"
+        return f"{mark} [b]{prof.name}[/b]\n  [dim]{prof.description}[/dim]\n"
+
     def on_option_list_option_highlighted(self, event: OptionList.OptionHighlighted) -> None:
+        ol = event.option_list
+        for i in range(ol.option_count):
+            pid = ol.get_option_at_index(i).id
+            ol.replace_option_prompt_at_index(i, self._prompt(pid, i == event.option_index))
         self._detail(event.option.id)
 
     def _detail(self, pid: str | None) -> None:
