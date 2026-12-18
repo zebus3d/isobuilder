@@ -7,9 +7,13 @@ desaparecido Anarchy Linux pero con aspecto moderno: color real, ratón y teclad
 
 **Builder**: preparar la distro en cinco pasos, con lo que verá quien la instale.
 
-| Tu distro | Programas | Crear la ISO |
-|---|---|---|
-| ![Tu distro](docs/capturas/builder-tu-distro.png) | ![Programas](docs/capturas/builder-programas.png) | ![Crear la ISO](docs/capturas/builder-crear-iso.png) |
+| Inicio: ponerle nombre a la distro nueva | 1. Tu distro |
+|---|---|
+| ![Inicio](docs/capturas/builder-bienvenida.png) | ![Tu distro](docs/capturas/builder-tu-distro.png) |
+
+| 2. Programas | 4. Crear la ISO |
+|---|---|
+| ![Programas](docs/capturas/builder-programas.png) | ![Crear la ISO](docs/capturas/builder-crear-iso.png) |
 
 **Instalador**: en terminal (kitty), con ratón y teclado. Capturas en modo prueba (`isoinstall --demo`).
 
