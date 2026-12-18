@@ -840,6 +840,9 @@ class BuildPage(Page):
             self.log.appendPlainText(f"\n== {ev.text}")
         elif ev.kind == "command":
             self.log.appendPlainText(f"$ {ev.text}")
+        elif ev.kind == "auth":
+            self.log.appendPlainText(f"\n🔑 Se va a pedir la contraseña de administrador. {ev.text}")
+            self.activity.setText(f"🔑 Pide la contraseña de administrador. {ev.text}")
         elif ev.kind in ("line", "done"):
             self.log.appendPlainText(ev.text)
             if ev.text.strip():

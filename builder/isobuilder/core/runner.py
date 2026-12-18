@@ -18,7 +18,7 @@ class BuildError(RuntimeError):
 
 @dataclass
 class Event:
-    kind: str           # step, line, command, done, error
+    kind: str           # step, line, command, auth (se va a pedir la contraseña), done, error
     text: str = ""
     index: int = 0
     total: int = 0
@@ -72,10 +72,13 @@ class Runner:
             raise BuildError(f"{argv[0]} terminó con código {rc}")
         return "\n".join(out)
 
-    def run_root(self, argv: list[str], **kw) -> str:
-        """Como run, pero con privilegios: directo si ya somos root, sudo con terminal, pkexec sin ella."""
+    def run_root(self, argv: list[str], reason: str = "", **kw) -> str:
+        """Como run, pero con privilegios: directo si ya somos root, sudo con terminal, pkexec sin ella.
+        reason se avisa antes (evento «auth»): ni sudo ni pkexec dicen para qué es la contraseña."""
         if os.geteuid() == 0:
             return self.run(argv, **kw)
+        if reason:
+            self.emit("auth", reason)
         if self.interactive and shutil.which("sudo"):
             return self.run(["sudo", *argv], **kw)
         if shutil.which("pkexec"):

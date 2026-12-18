@@ -6,6 +6,7 @@ que solo existe en AUR (Brave, drivers NVIDIA antiguos…) se instala igual que 
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 import shutil
@@ -121,7 +122,9 @@ def resolve_aur(names: list[str], info=aur_info, official=in_official_repos) -> 
 def build_aur(runner: Runner, plan: AurPlan, work: Path, helper: list[str]) -> list[Path]:
     """Clona/actualiza cada pkgbase y lo compila si no está ya compilado. Devuelve los .pkg."""
     if plan.official_deps:
-        runner.run_root([*helper, "install-deps", *plan.official_deps])
+        runner.run_root([*helper, "install-deps", *plan.official_deps], reason=(
+            "Para instalar con pacman lo que hace falta para compilar los paquetes de AUR: "
+            + ", ".join(plan.official_deps) + "."))
     built: list[Path] = []
     aur_dir = work / "aur"
     aur_dir.mkdir(parents=True, exist_ok=True)
@@ -135,13 +138,22 @@ def build_aur(runner: Runner, plan: AurPlan, work: Path, helper: list[str]) -> l
     return built
 
 
+# Con el formato «Nombre <correo>»: si no, makepkg avisa por la misma salida que --packagelist
+# y el aviso se colaba en la lista (nunca había nada «ya compilado» y se recompilaba siempre).
+PACKAGER = "isobuilder <isobuilder@localhost.invalid>"
+
+
+def _packagelist(output: str) -> list[Path]:
+    """Solo las rutas de los paquetes: makepkg mezcla avisos («==> ADVERTENCIA…») en la salida."""
+    return [Path(l.strip()) for l in output.splitlines() if l.strip().startswith("/")]
+
+
 def _makepkg(runner: Runner, src: Path, reuse: bool = True) -> list[Path]:
-    env = {"PKGDEST": str(src / "pkgs"), "PACKAGER": "isobuilder"}
+    env = {"PKGDEST": str(src / "pkgs"), "PACKAGER": PACKAGER}
     if runner.dry_run:
         runner.run(["makepkg", "-f", "--nodeps", "--noconfirm", "--nocheck"], cwd=src, env=env)
         return []
-    expected = [Path(p) for p in runner.run(["makepkg", "--packagelist"], cwd=src, env=env,
-                                            capture=True).split()]
+    expected = _packagelist(runner.run(["makepkg", "--packagelist"], cwd=src, env=env, capture=True))
     if reuse and expected and all(p.is_file() for p in expected):
         runner.emit("line", f"{src.name}: ya compilado, se reutiliza")
         return expected
@@ -222,9 +234,42 @@ def prepare_own_pkg(work: Path, src: Path) -> Path:
     return dest
 
 
-def build_own_pkgbuild(runner: Runner, pkgdir: Path) -> list[Path]:
-    """Siempre se recompila: un PKGBUILD de git no sabe si hay commits nuevos hasta construirlo."""
-    return _makepkg(runner, pkgdir, reuse=False)
+# Lo que pasa de este tamaño no es parte de la receta, sino algo que descargó makepkg (una rueda
+# de PyPI, un .zip de una release…).
+RECIPE_FILE_MAX = 1 << 20
+
+
+def recipe_hash(src: Path) -> str:
+    """Huella de la receta original: el PKGBUILD y los ficheros pequeños que lo acompañan
+    (.desktop, .install, parches). Solo el primer nivel, porque las recetas son planas: en las
+    subcarpetas solo hay lo que deja makepkg si se compila a mano (src/, pkg/ y el clon de git,
+    que cambia con cada fetch y haría recompilar siempre). Tampoco cuentan los paquetes ya hechos."""
+    h = hashlib.sha256()
+    for f in sorted(src.iterdir()):
+        if (not f.is_file() or ".pkg.tar." in f.name or ".src.tar." in f.name
+                or f.stat().st_size > RECIPE_FILE_MAX):
+            continue
+        h.update(f.name.encode() + b"\0" + f.read_bytes() + b"\0")
+    return h.hexdigest()
+
+
+def build_own_pkgbuild(runner: Runner, pkgdir: Path, src: Path | None = None) -> list[Path]:
+    """Se reutiliza lo compilado si ni la receta ni el código han cambiado. Con pkgver() (recetas
+    de git), «makepkg -od» solo trae los commits nuevos y recalcula la versión: si hay alguno, el
+    nombre del paquete cambia y se compila. Si cambia la receta sin cambiar la versión, también."""
+    # La huella de la receta con la que se compiló lo que hay en pkgs/ se guarda a su lado.
+    stamp = pkgdir / "pkgs" / ".receta"
+    digest = recipe_hash(src) if src else ""
+    reuse = bool(digest) and stamp.is_file() and stamp.read_text() == digest
+    if reuse and not runner.dry_run and "pkgver()" in (pkgdir / "PKGBUILD").read_text():
+        # -o: solo descargar y extraer (y recalcular pkgver); -d: sin comprobar dependencias.
+        # La integridad se comprueba igual si luego hay que compilar de verdad.
+        runner.run(["makepkg", "-od", "--noprepare", "--noconfirm", "--skipinteg"], cwd=pkgdir,
+                   env={"PACKAGER": PACKAGER})
+    built = _makepkg(runner, pkgdir, reuse=reuse)
+    if digest and built and not runner.dry_run:
+        stamp.write_text(digest)
+    return built
 
 
 def is_program(pkg: OwnPackage) -> bool:

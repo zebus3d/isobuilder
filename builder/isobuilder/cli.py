@@ -29,6 +29,8 @@ def _print_event(ev: Event) -> None:
         print(f"{DIM}$ {ev.text}{RESET}", flush=True)
     elif ev.kind == "line":
         print(f"  {ev.text}", flush=True)
+    elif ev.kind == "auth":
+        print(f"\n{BOLD}🔑 Se va a pedir la contraseña de administrador.{RESET}\n  {ev.text}", flush=True)
     elif ev.kind == "done":
         print(f"\n{GREEN}{BOLD}Listo:{RESET} {ev.text}", flush=True)
 

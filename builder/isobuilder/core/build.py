@@ -25,6 +25,11 @@ ROOT_HELPER = Path(__file__).resolve().parent.parent / "root_helper.py"
 REQUIRED_TOOLS = {"mkarchiso": "archiso", "makepkg": "pacman", "repo-add": "pacman", "git": "git"}
 
 
+MKARCHISO_REASON = (
+    "Para crear la ISO: mkarchiso instala el sistema de la ISO en una carpeta aparte (como un "
+    "chroot) con pacman, monta /proc y /dev dentro y deja los ficheros con dueño root. Solo eso "
+    "va como administrador; al acabar, la ISO pasa a ser tuya.")
+
 STEPS = ["Comprobar", "Paquetes de AUR", "Paquetes propios", "Repo local",
          "Perfil de archiso", "Construir la ISO", "Suma de comprobación"]
 
@@ -115,7 +120,7 @@ def build(project: Project, on_event: Callable | None = None, opts: BuildOptions
             own_programs += [p for p in localrepo.srcinfo(src) if localrepo.is_program(p)]
         except (OSError, subprocess.CalledProcessError) as exc:
             raise BuildError(f"El PKGBUILD de {src} tiene un error: {exc}") from exc
-        packages += localrepo.build_own_pkgbuild(r, localrepo.prepare_own_pkg(work, src))
+        packages += localrepo.build_own_pkgbuild(r, localrepo.prepare_own_pkg(work, src), src)
 
     step(3)
     repo_dir = work / "repo"
@@ -135,7 +140,7 @@ def build(project: Project, on_event: Callable | None = None, opts: BuildOptions
         r.emit("line", "Se omite mkarchiso (--skip-iso).")
         return None
     r.run_root([*helper_cmd(), "mkarchiso", str(work), str(project.out_dir),
-                str(os.getuid()), str(os.getgid())])
+                str(os.getuid()), str(os.getgid())], reason=MKARCHISO_REASON)
 
     step(6)
     if opts.dry_run:

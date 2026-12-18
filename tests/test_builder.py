@@ -1,4 +1,7 @@
 import json
+import os
+import re
+from pathlib import Path
 
 import pytest
 
@@ -9,7 +12,7 @@ from isobuilder.core.localrepo import AurPackage, resolve_aur
 from isobuilder.core.plasma import capture_plasma
 from isobuilder.core.profile import RELENG, generate_profile
 from isobuilder.core.project import ProjectError, load_project
-from isobuilder.core.runner import BuildError
+from isobuilder.core.runner import BuildError, Runner
 
 PROFILEDEF = '''#!/usr/bin/env bash
 iso_name="archlinux"
@@ -366,3 +369,43 @@ def test_vm_stable_uuid_and_start_resolution():
     assert cmd[cmd.index("--uuid") + 1] == vm.domain_uuid("isobuilder-x") == vm.domain_uuid("isobuilder-x")
     assert vm.domain_uuid("isobuilder-x") != vm.domain_uuid("isobuilder-y")
     assert "./devices/video/model/resolution/@x=1920" in cmd
+
+
+def test_packagelist_ignores_makepkg_warnings():
+    # El aviso de PACKAGER salía mezclado con la lista y nada contaba como «ya compilado».
+    out = ("==> ADVERTENCIA: PACKAGER debería tener el formato «Nombre de ejemplo <email>»\n"
+           "/w/aur/brave-bin/pkgs/brave-bin-1:1.0-1-x86_64.pkg.tar.zst\n")
+    assert localrepo._packagelist(out) == [Path("/w/aur/brave-bin/pkgs/brave-bin-1:1.0-1-x86_64.pkg.tar.zst")]
+    assert re.fullmatch(r"[^<>]+ <[^<>@]+@[^<>]+>", localrepo.PACKAGER)
+
+
+def test_own_pkgbuild_reused_until_recipe_changes(tmp_path):
+    src = tmp_path / "pkgbuilds" / "miapp"
+    src.mkdir(parents=True)
+    (src / "PKGBUILD").write_text(MINI_PKGBUILD.format(name="miapp", desc="App"))
+    runner = Runner()
+
+    def build():
+        work = localrepo.prepare_own_pkg(tmp_path / "work", src)
+        return localrepo.build_own_pkgbuild(runner, work, src)
+
+    first = build()
+    assert len(first) == 1 and first[0].is_file()
+    mtime = first[0].stat().st_mtime_ns
+    assert build() == first and first[0].stat().st_mtime_ns == mtime     # igual: se reutiliza
+    # Lo que deja makepkg en la carpeta original al compilar a mano no cuenta como cambio.
+    (src / "src").mkdir()
+    (src / "src" / "x").write_text("x")
+    (src / "fuente-descargada.whl").write_bytes(b"0" * (localrepo.RECIPE_FILE_MAX + 1))
+    assert build()[0].stat().st_mtime_ns == mtime
+    (src / "PKGBUILD").write_text((src / "PKGBUILD").read_text() + "# cambio\n")
+    again = build()
+    assert again == first and again[0].stat().st_mtime_ns != mtime        # receta nueva: se compila
+
+
+def test_root_steps_say_why(monkeypatch):
+    events = []
+    r = Runner(events.append, dry_run=True, interactive=False)
+    monkeypatch.setattr(os, "geteuid", lambda: 1000)
+    r.run_root(["true"], reason="Para crear la ISO.")
+    assert [(e.kind, e.text) for e in events][0] == ("auth", "Para crear la ISO.")
