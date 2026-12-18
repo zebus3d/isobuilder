@@ -305,6 +305,7 @@ def test_mirrors_fall_back_to_world_and_tune_parallel(tmp_path, monkeypatch):
     py = "Server = https://py.example/archlinux/$repo/os/$arch\n"
     monkeypatch.setattr(m, "_reflector", lambda country: py if country else world)
     monkeypatch.setattr(m, "_speed", lambda server: 9_000_000 if "w0." in server else 1)
+    monkeypatch.setattr(m, "_aggregate", lambda mirrors, n: None)   # sin rampa: tabla por velocidad
     for name in ("LIVE_MIRRORLIST", "LIVE_PACMAN_CONF", "STATE"):
         monkeypatch.setattr(m, name, tmp_path / name)
     m.LIVE_PACMAN_CONF.write_text("[options]\n#Color\nParallelDownloads = 5\n")
@@ -393,3 +394,59 @@ def test_mirrors_reuse_a_fresh_measurement_for_the_same_country(tmp_path, monkey
 def test_prepare_step_reuses_the_background_measurement():
     plan = build_plan(cfg(mirror_country="Spain"), hw(), PROFILES, CATALOG)
     assert ("python3", "-m", "isoinstall.backend.mirrors", "live", "--reuse", "Spain") in argvs(plan)
+
+
+def test_ramp_stops_when_the_line_saturates():
+    """Se suben las conexiones mientras la velocidad total gane un 15 %; luego se para."""
+    from isoinstall.backend.mirrors import choose_workers
+    line = {4: 30e6, 8: 50e6, 16: 52e6, 24: 53e6}          # se satura entre 8 y 16
+    assert choose_workers(line.get, 10e6) == 8
+    assert choose_workers(lambda n: 10.5e6, 10e6) == 3      # ya saturada con una: el mínimo
+    assert choose_workers(lambda n: n * 5e6, 5e6) == 24     # no se satura: el máximo de la rampa
+    assert choose_workers(lambda n: None, None) is None     # sin red: no se decide nada
+    assert choose_workers({4: 20e6, 8: None}.get, None) == 4
+
+
+def test_ramp_result_drives_pacman_with_a_cap(tmp_path, monkeypatch):
+    from isoinstall.backend import mirrors as m
+    world = "".join(f"Server = https://w{i}.example/archlinux/$repo/os/$arch\n" for i in range(10))
+    monkeypatch.setattr(m, "_reflector", lambda country: world)
+    monkeypatch.setattr(m, "_speed", lambda server: 10e6)
+    monkeypatch.setattr(m, "_aggregate", lambda mirrors, n: n * 10e6 if n <= 16 else 160e6)
+    for name in ("LIVE_MIRRORLIST", "LIVE_PACMAN_CONF", "STATE"):
+        monkeypatch.setattr(m, name, tmp_path / name)
+    m.LIVE_PACMAN_CONF.write_text("[options]\n")
+    m.live("")
+    state = json.loads(m.STATE.read_text())
+    assert state["workers"] == 16 and state["parallel"] == 10
+    assert "ParallelDownloads = 10" in m.LIVE_PACMAN_CONF.read_text()
+
+
+def test_fetcher_spreads_over_mirrors_and_falls_back(tmp_path):
+    """Cada conexión empieza por su mirror; si uno falla (404, sha256…), se prueba otro; y si
+    fallan todos, el paquete se deja para pacstrap."""
+    from isoinstall.backend.mirrors import _Fetcher
+    mirrors = ["https://a.example/$repo/os/$arch", "https://b.example/$repo/os/$arch"]
+    got = []
+
+    def download(url, dest, sha):
+        if "b.example" in url or "roto" in url:
+            raise OSError("404")
+        got.append(url)
+        return 100
+
+    f = _Fetcher(mirrors, tmp_path, "x86_64", download)
+    jobs = [("core", f"p{i}.pkg.tar.zst", "x", 100) for i in range(6)] + [("extra", "roto.pkg", "x", 1)]
+    f.run(jobs, 4)
+    assert f.done_files == 6 and f.failed == ["roto.pkg"]
+    assert all(u.startswith("https://a.example/") for u in got)
+    assert "https://a.example/core/os/x86_64/p0.pkg.tar.zst" in got
+    assert f.per_mirror == [600, 0]
+
+
+def test_fetch_runs_right_before_pacstrap():
+    plan = build_plan(cfg(), hw(), PROFILES, CATALOG)
+    step = next(s for s in plan.steps if s.key == "pacstrap")
+    argv = [a.argv for a in step.actions if hasattr(a, "argv")]
+    assert argv[0][:4] == ("python3", "-m", "isoinstall.backend.mirrors", "fetch")
+    assert argv[0][4:] == argv[1][3:] and argv[1][:2] == ("pacstrap", "-K")

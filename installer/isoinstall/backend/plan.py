@@ -78,8 +78,12 @@ def build_plan(cfg: InstallConfig, hw: Hardware, profiles: dict[str, DesktopProf
         disk_step,
         # vconsole.conf antes de pacstrap: el initramfs que genera pacstrap ya lleva el teclado
         # y la letra de la consola, y no hay que rehacerlo después (ver _system_step).
-        Step("pacstrap", "Instalar los paquetes").add(WriteFile("/etc/vconsole.conf", _vconsole(cfg)),
-                                                     Cmd("pacstrap", "-K", TARGET, *packages)),
+        # fetch baja antes los paquetes a la caché del disco nuevo desde varios mirrors a la vez
+        # (pacman tira de uno solo); pacstrap ya los encuentra y solo baja lo que falte.
+        Step("pacstrap", "Instalar los paquetes").add(
+            WriteFile("/etc/vconsole.conf", _vconsole(cfg)),
+            Cmd("python3", "-m", "isoinstall.backend.mirrors", "fetch", *packages, check=False),
+            Cmd("pacstrap", "-K", TARGET, *packages)),
         _fstab_step(lay),
         _locale_step(cfg),
         _users_step(cfg),
