@@ -36,6 +36,12 @@ def _free_gib(path: Path) -> float:
     return shutil.disk_usage(p).free / GIB
 
 
+def _tilde(path: Path) -> str:
+    """La ruta como la escribe una persona: ~/… si está dentro de su carpeta personal."""
+    home = Path.home()
+    return f"~/{path.relative_to(home)}" if path.is_relative_to(home) and path != home else str(path)
+
+
 def build_checks(project: Project, online: bool | None = None) -> list[Check]:
     checks = []
     missing = check_environment()
@@ -51,7 +57,7 @@ def build_checks(project: Project, online: bool | None = None) -> list[Check]:
     ok = free >= SPACE_NEEDED_GIB
     checks.append(Check("space", ok, f"Espacio libre: {free:.0f} GB",
                         f"Hacen falta unos {SPACE_NEEDED_GIB} GB mientras se crea la ISO "
-                        f"(en {project.root}). " + ("Suficiente." if ok else
+                        f"(en {_tilde(project.root)}). " + ("Suficiente." if ok else
                         "Libera espacio o mueve el proyecto a otro disco.")))
     if online is None:
         online = sysdata.online()
