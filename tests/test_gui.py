@@ -171,3 +171,17 @@ def test_external_changes_are_not_overwritten(window, tmp_path, monkeypatch):
     toml.write_text(toml.read_text().replace("Cambiada Fuera", "Otra Vez Fuera"))
     monkeypatch.setattr(window, "_ask_external_change", lambda: "overwrite")
     assert window.save() and load_project(toml).name == "Cambiada Fuera"   # el usuario eligió lo suyo
+
+
+def test_new_project_remembers_recipes_folder(window, tmp_path):
+    """Tu carpeta de recetas se recuerda: una distro nueva ya la trae, con tus programas."""
+    recetas = tmp_path / "recetas"
+    for name in ("primera", "python-lib"):
+        (recetas / name).mkdir(parents=True)
+        (recetas / name / "PKGBUILD").write_text(f'pkgname={name}\npkgdesc="x"\n')
+    window.settings.setValue("own_folder", str(recetas))
+    toml = create(window, tmp_path)
+    saved = load_project(toml)
+    assert saved.own_folder == str(recetas)
+    assert saved.own_pkgbuilds == [str(recetas / "primera")]      # la librería entra sola al crear
+    assert window.pages[1].own.choose_btn.objectName() == ""      # con carpeta, botón normal

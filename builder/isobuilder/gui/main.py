@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (QApplication, QFileDialog, QHBoxLayout, QLineEdit
                                QListWidgetItem, QMainWindow, QMessageBox, QStackedWidget, QVBoxLayout,
                                QWidget)
 
-from ..core import hostinfo
+from ..core import hostinfo, localrepo
 from ..core.newproject import create_project, default_folder
 from ..core.project import ProjectError, load_project, make_id
 from ..core.tomlwrite import save_project
@@ -117,6 +117,7 @@ class WelcomePage(QWidget):
         except ProjectError as exc:
             QMessageBox.warning(self, "No se pudo crear", str(exc))
             return
+        self.window_.prefill_own(toml)
         self.window_.open_project(toml)
 
 
@@ -354,6 +355,29 @@ class MainWindow(QMainWindow):
         self.saved.setText("Cargados los cambios de fuera ✓")
         return True
 
+    # Tu carpeta de recetas -------------------------------------------------------------------
+    # Es tuya, no de una distro: se recuerda entre proyectos y una distro nueva ya la trae, con
+    # todos tus programas en la ISO (como al elegirla). Así no hay que volver a buscarla.
+
+    def prefill_own(self, toml: Path) -> None:
+        folder = self.settings.value("own_folder", "")
+        if not folder or not Path(folder).expanduser().is_dir():
+            return
+        try:
+            project = load_project(toml)
+        except ProjectError:
+            return
+        if project.own_folder:
+            return
+        project.own_folder = folder
+        project.own_pkgbuilds = [f"{folder}/{d.name}" for d in project.own_folder_recipes()
+                                 if not localrepo.is_library_recipe(d)]
+        save_project(project)
+
+    def _remember_own_folder(self) -> None:
+        if self.project and self.project.own_folder:
+            self.settings.setValue("own_folder", self.project.own_folder)
+
     def _save_quiet(self) -> bool:
         errors = self.project.validate()
         if errors:
@@ -362,6 +386,7 @@ class MainWindow(QMainWindow):
             return False
         save_project(self.project)
         self._disk = self._disk_stamp()
+        self._remember_own_folder()
         self._show_header()
         self.saved.setText("Guardado automáticamente ✓")
         return True

@@ -372,8 +372,9 @@ class OwnRecipes(QWidget):
         row = QHBoxLayout()
         self.folder_label = elide_label()
         row.addWidget(self.folder_label, 1)
-        row.addWidget(button("Elegir carpeta…", "La carpeta donde tienes tus recetas, una por\n"
-                             "subcarpeta (por ejemplo ~/github/pkgbuilds).", slot=self._choose))
+        self.choose_btn = button("Elegir carpeta…", "La carpeta donde tienes tus recetas, una por\n"
+                                 "subcarpeta (por ejemplo ~/github/pkgbuilds).", slot=self._choose)
+        row.addWidget(self.choose_btn)
         lay.addLayout(row)
         self.tree = QTreeWidget()
         self.tree.setHeaderLabels(["En la ISO", "Marcado de serie", "Para qué sirve"])
@@ -420,7 +421,12 @@ class OwnRecipes(QWidget):
         if self.folder:
             self.folder_label.setText(f"Carpeta: {self.folder}")
         else:
-            self.folder_label.setText("Aún no has elegido la carpeta de tus recetas.")
+            self.folder_label.setText("¿Tienes programas tuyos? Pulsa «Elegir carpeta…» y elige la "
+                                      "carpeta de sus recetas: aquí saldrán todos.")
+        # Sin carpeta, el botón es lo único que hay que hacer aquí: que se vea.
+        self.choose_btn.setObjectName("" if self.folder else "Primary")
+        self.choose_btn.style().unpolish(self.choose_btn)
+        self.choose_btn.style().polish(self.choose_btn)
         count = self.tree.topLevelItemCount()
         self.tree.setVisible(count > 0)
         if count:
