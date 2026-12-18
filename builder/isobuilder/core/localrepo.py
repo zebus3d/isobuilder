@@ -12,6 +12,7 @@ import re
 import shutil
 import subprocess
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 from dataclasses import dataclass, field
@@ -50,6 +51,21 @@ def aur_info(names: list[str], opener=urllib.request.urlopen) -> dict[str, AurPa
                                   [dep_name(d) for d in r.get("Depends", [])],
                                   [dep_name(d) for d in r.get("MakeDepends", [])])
             for r in data.get("results", [])}
+
+
+FLATHUB_APP = "https://flathub.org/api/v2/appstream/{}"
+FLATPAK_ID = re.compile(r"^[A-Za-z][\w-]*(\.[A-Za-z0-9_-]+){2,}$")   # com.brave.Browser
+
+
+def on_flathub(app_id: str, opener=urllib.request.urlopen) -> bool:
+    """Si Flathub tiene esa app. Un id que no existe da 404; sin red, la excepción sube."""
+    try:
+        with opener(FLATHUB_APP.format(urllib.parse.quote(app_id)), timeout=30) as resp:
+            return resp.status == 200
+    except urllib.error.HTTPError as exc:
+        if exc.code == 404:
+            return False
+        raise
 
 
 def in_official_repos(name: str) -> bool:
@@ -176,6 +192,8 @@ class OwnPackage:
     main: bool = True       # en una receta con varios paquetes, solo el primero; los demás son extras
     title: str = ""         # nombre para la gente («WPS Radar»), no el del paquete
     depends: list[str] = field(default_factory=list)   # solo los nombres, sin versión
+    # Si sale marcado en el instalador. None: el principal de la receta sí y los extras no.
+    default: bool | None = None
 
     def __post_init__(self) -> None:
         self.title = self.title or pretty_name(self.name)

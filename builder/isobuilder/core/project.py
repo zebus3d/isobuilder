@@ -60,6 +60,7 @@ class Project:
     post_install_scripts: list[str] = field(default_factory=list)
     own_pkgbuilds: list[str] = field(default_factory=list)   # recetas propias elegidas para la ISO
     own_folder: str = ""                    # carpeta con todas tus recetas (p. ej. ~/github/pkgbuilds)
+    own_not_default: list[str] = field(default_factory=list)  # van en la ISO pero salen desmarcadas
     services_live: list[str] = field(default_factory=list)
 
     # --- rutas derivadas -----------------------------------------------------------------------
@@ -93,6 +94,9 @@ class Project:
 
     def own_pkgbuild_dirs(self) -> list[Path]:
         return [(self.root / Path(d).expanduser()).resolve() for d in self.own_pkgbuilds]
+
+    def own_not_default_dirs(self) -> list[Path]:
+        return [(self.root / Path(d).expanduser()).resolve() for d in self.own_not_default]
 
     def own_folder_path(self) -> Path | None:
         return (self.root / Path(self.own_folder).expanduser()).resolve() if self.own_folder else None
@@ -165,6 +169,7 @@ def load_project(path: str | Path) -> Project:
         post_install_scripts=list(data.get("post_install", {}).get("scripts", [])),
         own_pkgbuilds=list(data.get("own", {}).get("pkgbuilds", [])),
         own_folder=data.get("own", {}).get("folder", ""),
+        own_not_default=list(data.get("own", {}).get("not_default", [])),
     )
     errors = p.validate()
     if errors:
@@ -215,5 +220,6 @@ scripts = []                # scripts bash que se ejecutan dentro del sistema in
 
 [own]
 folder = ""                 # carpeta con tus recetas (PKGBUILD), cada una en su subcarpeta
-pkgbuilds = []              # las que van en la ISO: se compilan y el instalador las ofrece marcadas
+pkgbuilds = []              # las que van en la ISO: se compilan y el instalador las ofrece
+not_default = []            # de las anteriores, las que el instalador ofrece sin marcar
 '''

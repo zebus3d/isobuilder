@@ -271,8 +271,8 @@ class ProgramDialog(QDialog):
         self.setWindowTitle("Programa")
         self.setMinimumWidth(520)
         lay = QVBoxLayout(self)
-        lay.addWidget(label("Escribe el nombre del paquete tal como está en Arch o en AUR. "
-                            "Lo compruebo antes de añadirlo.", "Help"))
+        lay.addWidget(label("Escribe el nombre del paquete tal como está en Arch o en AUR, o el "
+                            "id de la app en Flathub. Lo compruebo antes de añadirlo.", "Help"))
         self.name = QLineEdit(item.name if item else "")
         self.name.setPlaceholderText("Por ejemplo: GIMP")
         self.name.setToolTip("Cómo se verá en la lista del instalador.")
@@ -280,10 +280,16 @@ class ProgramDialog(QDialog):
         self.pkgs.setPlaceholderText("Por ejemplo: gimp")
         self.pkgs.setToolTip("Nombre exacto del paquete. Si son varios, sepáralos con espacios.\n"
                              "Puedes buscarlos en archlinux.org/packages o aur.archlinux.org.")
+        self.flatpak = QLineEdit(" ".join(item.flatpak) if item else "")
+        self.flatpak.setPlaceholderText("Por ejemplo: org.gimp.GIMP")
+        self.flatpak.setToolTip("Si viene de Flathub en vez de Arch: el id de la app, que sale en\n"
+                                "su dirección de flathub.org (flathub.org/apps/org.gimp.GIMP).\n"
+                                "Al instalar se añaden Flatpak y Flathub solos.")
         self.desc = QLineEdit(item.description if item else "")
         self.desc.setPlaceholderText("Por ejemplo: Editor de imágenes")
         self.desc.setToolTip("Una frase corta que explique para qué sirve.")
-        for text, w in (("Nombre", self.name), ("Paquete(s)", self.pkgs), ("Descripción", self.desc)):
+        for text, w in (("Nombre", self.name), ("Paquete(s)", self.pkgs),
+                        ("O bien, app de Flathub", self.flatpak), ("Descripción", self.desc)):
             lay.addWidget(_field(text))
             lay.addWidget(w)
         self.status = label("", "Help")
@@ -302,10 +308,15 @@ class ProgramDialog(QDialog):
         self._services = item.services if item else []
 
     def _check(self) -> None:
-        from ..core.localrepo import aur_info, in_official_repos
+        from ..core.localrepo import FLATPAK_ID, aur_info, in_official_repos, on_flathub
         name, pkgs = self.name.text().strip(), self.pkgs.text().split()
-        if not name or not pkgs:
-            self.status.setText("Falta el nombre o el paquete.")
+        refs = self.flatpak.text().split()
+        if not name or not (pkgs or refs):
+            self.status.setText("Falta el nombre, o el paquete o la app de Flathub.")
+            return
+        bad_ref = [r for r in refs if not FLATPAK_ID.match(r)]
+        if bad_ref:
+            self.status.setText(f"«{bad_ref[0]}» no parece un id de Flathub (como org.gimp.GIMP).")
             return
         bad = [p for p in pkgs if not PKG_RE.match(p)]
         if bad:
@@ -319,8 +330,10 @@ class ProgramDialog(QDialog):
             rest = [p for p in pkgs if p not in official]
             try:
                 aur = set(aur_info(rest)) if rest else set()
+                missing_refs = [r for r in refs if not on_flathub(r)]
             except Exception:  # noqa: BLE001
-                self.status.setText("No he podido consultar AUR (¿sin Internet?). Inténtalo de nuevo.")
+                self.status.setText("No he podido consultar AUR o Flathub (¿sin Internet?). "
+                                    "Inténtalo de nuevo.")
                 return
         finally:
             QApplication.restoreOverrideCursor()
@@ -329,15 +342,22 @@ class ProgramDialog(QDialog):
             self.status.setText(f"No existe ningún paquete «{missing[0]}» ni en Arch ni en AUR. "
                                 "Revisa cómo se escribe.")
             return
+        if missing_refs:
+            self.status.setText(f"Flathub no tiene ninguna app «{missing_refs[0]}». "
+                                "Revisa cómo se escribe.")
+            return
         self.result_data = {"name": name, "packages": pkgs, "description": self.desc.text().strip(),
-                            "services": self._services, "aur": bool(aur)}
+                            "services": self._services, "aur": bool(aur), "flatpak": refs}
         self.accept()
 
 
 class OwnRecipes(QWidget):
-    """Tus programas (recetas PKGBUILD) con una casilla cada uno: marcado = va en la ISO.
-    Se enseñan todas las recetas de la carpeta elegida, también las no marcadas, para poder
-    hacer la ISO con ellas o sin ellas. Las librerías no salen: entran solas si hacen falta."""
+    """Tus programas (recetas PKGBUILD), con dos casillas cada uno: «En la ISO» (se compila y va
+    dentro) y «Marcado de serie» (sale marcado en el instalador; la última palabra la tiene quien
+    instala). Se enseñan todas las recetas de la carpeta elegida, también las que no van, para
+    poder hacer la ISO con ellas o sin ellas. Las librerías no salen: entran solas si hacen falta."""
+
+    ISO, DEFAULT, DESC = range(3)       # columnas
 
     def __init__(self) -> None:
         super().__init__()
@@ -345,18 +365,25 @@ class OwnRecipes(QWidget):
         lay.setContentsMargins(0, 0, 0, 12)
         lay.addWidget(label("Tus programas", "Section"))
         lay.addWidget(label(
-            "Recetas de paquete de Arch (PKGBUILD) de tus propios programas. Los marcados se compilan "
-            "al crear la ISO y van dentro; al instalar, cada persona elige cuáles quiere. Las "
-            "librerías que necesiten se incluyen solas.", "Help"))
+            "Recetas de paquete de Arch (PKGBUILD) de tus propios programas. Los que marques en "
+            "«En la ISO» se compilan al crear la ISO y van dentro; «Marcado de serie» decide si "
+            "salen ya marcados en el instalador (quien instala puede cambiarlo). Las librerías que "
+            "necesiten se incluyen solas.", "Help"))
         row = QHBoxLayout()
         self.folder_label = elide_label()
         row.addWidget(self.folder_label, 1)
         row.addWidget(button("Elegir carpeta…", "La carpeta donde tienes tus recetas, una por\n"
                              "subcarpeta (por ejemplo ~/github/pkgbuilds).", slot=self._choose))
         lay.addLayout(row)
-        self.list = QListWidget()
-        self.list.setToolTip("Casilla marcada = el programa va dentro de la ISO.")
-        lay.addWidget(self.list)
+        self.tree = QTreeWidget()
+        self.tree.setHeaderLabels(["En la ISO", "Marcado de serie", "Para qué sirve"])
+        self.tree.setRootIsDecorated(False)
+        self.tree.setToolTip("«En la ISO»: el programa se compila y va dentro.\n"
+                             "«Marcado de serie»: sale ya marcado en el instalador.")
+        self.tree.setColumnWidth(self.ISO, 230)
+        self.tree.setColumnWidth(self.DEFAULT, 150)
+        self.tree.itemChanged.connect(self._changed)
+        lay.addWidget(self.tree)
         self.error = label("", "Error")
         self.error.hide()
         lay.addWidget(self.error)
@@ -369,37 +396,58 @@ class OwnRecipes(QWidget):
 
     def load(self, p: Project) -> None:
         self.folder = p.own_folder
-        chosen = p.own_pkgbuild_dirs()
-        self._fill(p.own_folder_recipes(), chosen)
+        self._fill(p.own_folder_recipes(), p.own_pkgbuild_dirs(), p.own_not_default_dirs())
 
-    def _fill(self, available: list[Path], chosen: list[Path]) -> None:
-        self.list.clear()
+    def _fill(self, available: list[Path], chosen: list[Path], not_default: list[Path]) -> None:
+        self.tree.blockSignals(True)
+        self.tree.clear()
         self.error.hide()
         # Las elegidas que estén fuera de la carpeta (añadidas a mano en distro.toml) también salen.
-        recipes = list(dict.fromkeys([*available, *chosen]))
-        for d in recipes:
+        for d in dict.fromkeys([*available, *chosen]):
             if localrepo.is_library_recipe(d) or not (d / "PKGBUILD").is_file():
                 continue
             title, desc = localrepo.recipe_summary(d)
-            item = QListWidgetItem(f"{title}  —  {desc}" if desc else title)
-            item.setToolTip(str(d))
-            item.setData(Qt.UserRole, self._short(d))
+            item = QTreeWidgetItem([title, "", desc])
+            item.setToolTip(self.ISO, str(d))
+            item.setToolTip(self.DESC, desc)
+            item.setData(self.ISO, Qt.UserRole, self._short(d))
             item.setFlags(item.flags() | Qt.ItemIsUserCheckable)
-            item.setCheckState(Qt.Checked if d in chosen else Qt.Unchecked)
-            self.list.addItem(item)
+            item.setCheckState(self.ISO, Qt.Checked if d in chosen else Qt.Unchecked)
+            item.setCheckState(self.DEFAULT, Qt.Unchecked if d in not_default else Qt.Checked)
+            self.tree.addTopLevelItem(item)
+            self._sync_row(item)
+        self.tree.blockSignals(False)
         if self.folder:
             self.folder_label.setText(f"Carpeta: {self.folder}")
         else:
             self.folder_label.setText("Aún no has elegido la carpeta de tus recetas.")
-        self.list.setVisible(self.list.count() > 0)
-        # Alta como para verlas todas sin scroll (hasta 10; con más, scroll).
-        if self.list.count():
-            rows = min(self.list.count(), 10)
-            self.list.setFixedHeight(self.list.sizeHintForRow(0) * rows + 2 * self.list.frameWidth() + 8)
+        count = self.tree.topLevelItemCount()
+        self.tree.setVisible(count > 0)
+        if count:
+            # Alta como para verlas todas sin scroll (hasta 10; con más, scroll).
+            rows = min(count, 10)
+            self.tree.setFixedHeight(self.tree.header().height() + 2 * self.tree.frameWidth() + 8
+                                     + self.tree.sizeHintForRow(0) * rows)
+
+    def _sync_row(self, item: QTreeWidgetItem) -> None:
+        """«Marcado de serie» solo cuenta si el programa va en la ISO: si no va, se dice en la
+        propia columna. (Qt no deja desactivar una sola casilla de la fila sin desactivar la de
+        «En la ISO».)"""
+        in_iso = item.checkState(self.ISO) == Qt.Checked
+        item.setText(self.DEFAULT, "" if in_iso else "(no va en la ISO)")
+
+    def _changed(self, item: QTreeWidgetItem, column: int) -> None:
+        if column == self.ISO:
+            self.tree.blockSignals(True)
+            self._sync_row(item)
+            self.tree.blockSignals(False)
+
+    def items(self) -> list[QTreeWidgetItem]:
+        return [self.tree.topLevelItem(i) for i in range(self.tree.topLevelItemCount())]
 
     def set_folder(self, folder: Path) -> bool:
-        """Elige la carpeta de recetas y marca todos sus programas. Si la carpeta es una receta
-        suelta, se usa su carpeta madre. Devuelve False si no hay ninguna receta."""
+        """Elige la carpeta de recetas y marca todos sus programas (en la ISO y de serie). Si la
+        carpeta es una receta suelta, se usa su carpeta madre. False si no hay ninguna receta."""
         if (folder / "PKGBUILD").is_file():
             folder = folder.parent
         found = sorted(d for d in folder.iterdir() if (d / "PKGBUILD").is_file()) \
@@ -409,7 +457,7 @@ class OwnRecipes(QWidget):
             self.error.show()
             return False
         self.folder = self._short(folder)
-        self._fill(found, found)
+        self._fill(found, found, [])
         return True
 
     def _choose(self) -> None:
@@ -419,12 +467,17 @@ class OwnRecipes(QWidget):
             self.set_folder(Path(folder))
 
     def chosen(self) -> list[str]:
-        return [self.list.item(i).data(Qt.UserRole) for i in range(self.list.count())
-                if self.list.item(i).checkState() == Qt.Checked]
+        return [it.data(self.ISO, Qt.UserRole) for it in self.items()
+                if it.checkState(self.ISO) == Qt.Checked]
+
+    def not_default(self) -> list[str]:
+        return [it.data(self.ISO, Qt.UserRole) for it in self.items()
+                if it.checkState(self.ISO) == Qt.Checked and it.checkState(self.DEFAULT) != Qt.Checked]
 
     def store(self, p: Project) -> None:
         p.own_folder = self.folder
         p.own_pkgbuilds = self.chosen()
+        p.own_not_default = self.not_default()
 
 
 class SoftwarePage(Page):
@@ -486,14 +539,21 @@ class SoftwarePage(Page):
             top = QTreeWidgetItem([cat.name])
             top.setData(0, Qt.UserRole, ("cat", cat.id))
             for it in cat.items:
-                child = QTreeWidgetItem([it.name, it.description,
-                                         " ".join(it.packages) + ("  (AUR)" if it.aur else "")])
+                source = " ".join(it.packages) + ("  (AUR)" if it.aur else "")
+                if it.flatpak:
+                    source = " ".join(f"Flathub: {r}" for r in it.flatpak)
+                child = QTreeWidgetItem([it.name, it.description, source])
                 child.setData(0, Qt.UserRole, ("item", it.id))
                 child.setFlags(child.flags() | Qt.ItemIsUserCheckable)
                 child.setCheckState(0, Qt.Checked if it.default else Qt.Unchecked)
                 tip = it.description or it.name
                 if it.aur:
                     tip += "\nViene de AUR: se compila al crear la ISO."
+                if it.flatpak:
+                    tip += "\nViene de Flathub: se descarga al instalar (añade Flatpak y Flathub)."
+                if it.group:
+                    tip += "\nEs una variante: al instalar solo se puede elegir una del grupo «" \
+                           + it.group + "»."
                 child.setToolTip(0, tip)
                 top.addChild(child)
             self.tree.addTopLevelItem(top)
@@ -546,7 +606,7 @@ class SoftwarePage(Page):
         self._sync_defaults()
         dlg = ProgramDialog(self, None)
         if dlg.exec() and dlg.result_data:
-            base = dlg.result_data["packages"][0]
+            base = (dlg.result_data["packages"] or dlg.result_data["flatpak"])[0].lower()
             new_id, n = base, 2
             while self.catalog.item(new_id):
                 new_id, n = f"{base}-{n}", n + 1

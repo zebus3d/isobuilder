@@ -23,7 +23,11 @@ desaparecido Anarchy Linux pero con aspecto moderno: color real, ratón y teclad
   - **los mejores drivers**: NVIDIA por generación (open / 580xx / 470xx / nouveau), híbridos,
     Broadcom `wl`, portátiles (touchpad, energía), firmware de audio;
   - escritorios: tu Plasma, Plasma, GNOME, XFCE, Hyprland, i3 o ninguno;
-  - **catálogo de software** con casillas y lo recomendado marcado de serie;
+  - **catálogo de software** con casillas y lo recomendado marcado de serie; cada programa
+    viene de los repos, de AUR o de **Flathub** (Flatpak y Flathub se añaden solos), y un
+    mismo programa puede ofrecerse en variantes a elegir una («Firefox» o «Firefox (Flatpak)»);
+  - **tus propios programas** (carpeta de PKGBUILD): eliges en el builder cuáles van en la ISO
+    y cuáles salen marcados; las librerías que necesiten entran solas;
   - mirrors: al instalar mide los más rápidos en ese momento (del país, o de todo el mundo);
   - resumen con confirmación escrita antes de borrar nada y log en vivo;
   - instalación desatendida con `isoinstall --config respuestas.json --yes`.

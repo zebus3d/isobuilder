@@ -295,6 +295,13 @@ def _live_locale(air: Path, locale: str) -> None:
     hook.write_text(LOCALE_HOOK)
 
 
+def _own_default(prog) -> bool:
+    """Lo que eligió el autor en el builder; si no eligió nada, el principal de cada receta va
+    marcado y los extras (myprinter-ia), no."""
+    chosen = getattr(prog, "default", None)
+    return getattr(prog, "main", True) if chosen is None else chosen
+
+
 def own_category(catalog_text: str, programs: list, distro_name: str = "") -> str:
     """Pone al principio del catálogo «Programas de <distro>» con los paquetes propios que no
     estén ya en él. Cada uno es opcional en el instalador; el principal de cada receta va marcado
@@ -311,7 +318,7 @@ def own_category(catalog_text: str, programs: list, distro_name: str = "") -> st
         block += ["", "[[category.item]]", f"id = {q(prog.name)}",
                   f"name = {q(getattr(prog, 'title', '') or prog.name)}",
                   f"description = {q(prog.description)}", f"packages = [{q(prog.name)}]",
-                  f"default = {'true' if getattr(prog, 'main', True) else 'false'}"]
+                  f"default = {'true' if _own_default(prog) else 'false'}"]
     # Primero de la lista: es lo propio de la distro y lo que más interesa ver.
     lines = catalog_text.rstrip("\n").splitlines()
     first = next((i for i, l in enumerate(lines) if l.strip() == "[[category]]"), len(lines))

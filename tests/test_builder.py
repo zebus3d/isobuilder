@@ -428,3 +428,38 @@ def test_srcinfo_depends_and_libraries_needed(tmp_path):
     assert localrepo.libraries_needed([localrepo.srcinfo(app)], libs) == [sdk, base]
     assert localrepo.is_library_recipe(sdk) and not localrepo.is_library_recipe(app)
     assert localrepo.recipe_summary(app) == ("Forja", "forja")
+
+
+def test_catalog_flatpak_roundtrip_and_flathub_check():
+    import io
+    import tomllib
+    import urllib.error
+    from isoinstall.backend.catalog import load_catalog, parse_catalog
+    from isobuilder.core.tomlwrite import catalog_to_toml
+    from isoinstall.backend.catalog import BUILTIN_FILE
+    cat = load_catalog(BUILTIN_FILE)
+    back = parse_catalog(tomllib.loads(catalog_to_toml(cat)))
+    item = back.item("chrome-flatpak")
+    assert item.flatpak == ["com.google.Chrome"] and item.packages == []
+    assert back.item("firefox-flatpak").group == "firefox" == back.item("firefox").group
+
+    class Resp(io.BytesIO):
+        status = 200
+    def opener(url, timeout):
+        if url.endswith("org.gimp.GIMP"):
+            return Resp(b"{}")
+        raise urllib.error.HTTPError(url, 404, "no", {}, None)
+    assert localrepo.on_flathub("org.gimp.GIMP", opener) and not localrepo.on_flathub("org.no.Hay", opener)
+    assert localrepo.FLATPAK_ID.match("com.brave.Browser") and not localrepo.FLATPAK_ID.match("gimp")
+
+
+def test_own_program_not_checked_by_default(project, releng, tmp_path):
+    from isoinstall.backend.catalog import load_catalog
+    programs = [localrepo.OwnPackage("miapp", "App"), localrepo.OwnPackage("otra", "Otra", default=False),
+                localrepo.OwnPackage("miapp-ia", "Extra", main=False)]
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    prof = generate_profile(project, repo, releng=releng, catalog_src=project.catalog_path(),
+                            own_programs=programs)
+    cat = load_catalog(prof / "airootfs/etc/isoinstall/catalog.toml")
+    assert cat.item("miapp").default and not cat.item("otra").default and not cat.item("miapp-ia").default

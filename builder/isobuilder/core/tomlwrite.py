@@ -48,9 +48,11 @@ def project_to_toml(p: Project) -> str:
         table("plasma", {"capture": p.plasma_capture, "profile_name": p.plasma_profile_name}),
         table("catalog", {"file": p.catalog_file}),
         table("post_install", {"scripts": [rel(s) for s in p.script_paths()]}),
-        table("own", {"folder": p.own_folder, "pkgbuilds": p.own_pkgbuilds},
-              "Tus propios programas: folder es la carpeta con todas tus recetas (PKGBUILD) y\n"
-              "# pkgbuilds, las que van en la ISO. Las librerías que necesiten se añaden solas"),
+        table("own", {"folder": p.own_folder, "pkgbuilds": p.own_pkgbuilds,
+                      "not_default": p.own_not_default},
+              "Tus propios programas: folder es la carpeta con todas tus recetas (PKGBUILD),\n"
+              "# pkgbuilds las que van en la ISO y not_default las que el instalador ofrece sin\n"
+              "# marcar. Las librerías que necesiten se añaden solas"),
     ]
     return "\n".join(parts)
 
@@ -74,6 +76,10 @@ def catalog_to_toml(catalog) -> str:
                 fields["services"] = it.services
             if it.repos:
                 fields["repos"] = it.repos
+            if it.flatpak:
+                fields["flatpak"] = it.flatpak
+            if it.group:
+                fields["group"] = it.group
             if it.mime_defaults:
                 fields["mime_defaults"] = it.mime_defaults
             out.append("[[category.item]]\n" + "\n".join(f"{k} = {value(v)}" for k, v in fields.items()) + "\n")

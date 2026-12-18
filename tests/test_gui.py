@@ -138,15 +138,20 @@ def test_own_recipes_in_programs_page(window, tmp_path):
     assert not own.set_folder(recetas / "sin-receta")        # sin recetas dentro: error visible
     assert not own.error.isHidden()
     assert own.set_folder(recetas / "primera")               # una receta suelta: vale su carpeta
-    texts = [own.list.item(i).text() for i in range(own.list.count())]
-    assert texts == ["Primera  —  La primera", "Segunda  —  La segunda"]    # la librería no sale
+    items = own.items()
+    assert [(it.text(0), it.text(2)) for it in items] == [("Primera", "La primera"),
+                                                          ("Segunda", "La segunda")]  # sin la librería
     assert own.chosen() == [str(recetas / "primera"), str(recetas / "segunda")]   # al elegir, todas
-    own.list.item(1).setCheckState(Qt.Unchecked)             # la ISO, sin «segunda»
+    items[1].setCheckState(own.ISO, Qt.Unchecked)            # la ISO, sin «segunda»
+    assert items[1].text(own.DEFAULT) == "(no va en la ISO)"
+    items[0].setCheckState(own.DEFAULT, Qt.Unchecked)        # «primera» va, pero sin marcar
     window.nav.setCurrentRow(0)
     saved = load_project(toml)
     assert saved.own_folder == str(recetas) and saved.own_pkgbuilds == [str(recetas / "primera")]
+    assert saved.own_not_default == [str(recetas / "primera")]
     window.nav.setCurrentRow(1)                              # «segunda» sigue, sin marcar
-    assert [own.list.item(i).checkState() for i in range(own.list.count())] == [Qt.Checked, Qt.Unchecked]
+    assert [(it.checkState(own.ISO), it.checkState(own.DEFAULT)) for it in own.items()] == [
+        (Qt.Checked, Qt.Unchecked), (Qt.Unchecked, Qt.Checked)]
 
 
 def test_external_changes_are_not_overwritten(window, tmp_path, monkeypatch):

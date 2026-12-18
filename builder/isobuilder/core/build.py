@@ -123,8 +123,12 @@ def build(project: Project, on_event: Callable | None = None, opts: BuildOptions
     for lib in localrepo.libraries_needed(list(recipes.values()), libs):
         r.emit("line", f"Librería que necesitan tus programas: {lib.name}")
         recipes[lib] = libs[lib]
+    not_default = set(project.own_not_default_dirs())
     for src, pkgs in recipes.items():
         r.emit("line", f"Programa propio: {src}")
+        for p in pkgs:
+            if src in not_default:
+                p.default = False       # en la ISO, pero el instalador lo ofrece sin marcar
         own_programs += [p for p in pkgs if localrepo.is_program(p)]
         packages += localrepo.build_own_pkgbuild(r, localrepo.prepare_own_pkg(work, src), src)
 
