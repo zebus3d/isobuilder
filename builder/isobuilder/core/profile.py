@@ -11,9 +11,10 @@ import shutil
 import tomllib
 from pathlib import Path
 
-from isoinstall.backend.catalog import parse_catalog
+from isoinstall.backend.catalog import load_catalog, parse_catalog
 
 from .project import Project
+from .tomlwrite import catalog_to_toml
 
 RELENG = Path("/usr/share/archiso/configs/releng")
 TEMPLATES = Path(__file__).resolve().parent.parent / "templates"
@@ -336,7 +337,9 @@ def _installer_data(air: Path, p: Project, catalog_src: Path | None, plasma_prof
                     "defaults": defaults, "theme": p.installer_theme}
     (etc / "project.json").write_text(json.dumps(project_json, indent=2, ensure_ascii=False))
     if catalog_src and catalog_src.is_file():
-        (etc / "catalog.toml").write_text(own_category(catalog_src.read_text(), own_programs, p.name))
+        # A la ISO solo va lo que se ofrece: lo apagado en el builder se queda fuera.
+        offered = catalog_to_toml(load_catalog(catalog_src).offered())
+        (etc / "catalog.toml").write_text(own_category(offered, own_programs, p.name))
     # El prompt de la distro: starship.toml junto a distro.toml. Sin él, el instalador usa el suyo.
     if (p.root / "starship.toml").is_file():
         shutil.copy2(p.root / "starship.toml", etc / "starship.toml")

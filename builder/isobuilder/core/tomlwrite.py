@@ -80,6 +80,8 @@ def catalog_to_toml(catalog) -> str:
                 fields["flatpak"] = it.flatpak
             if it.group:
                 fields["group"] = it.group
+            if it.hidden:
+                fields["hidden"] = True
             if it.mime_defaults:
                 fields["mime_defaults"] = it.mime_defaults
             out.append("[[category.item]]\n" + "\n".join(f"{k} = {value(v)}" for k, v in fields.items()) + "\n")

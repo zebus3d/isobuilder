@@ -82,7 +82,7 @@ def test_edit_and_autosave(window, tmp_path):
         top = sw.tree.topLevelItem(i)
         for j in range(top.childCount()):
             if top.child(j).data(0, Qt.UserRole)[1] == "brave":
-                top.child(j).setCheckState(0, Qt.Unchecked)
+                top.child(j).setCheckState(sw.DEFAULT, Qt.Unchecked)
     adv = window.pages[5]
     adv.aur.input.setText("yay-bin")
     adv.aur._add()
@@ -125,32 +125,42 @@ def test_hostinfo_and_make_id(tmp_path):
     assert make_id("Mi Distro Española") == "mi-distro-espanola" and make_id("123") == "d123"
 
 
-def test_own_recipes_in_programs_page(window, tmp_path):
-    """Tus programas salen en «Programas» con una casilla cada uno: marcado = va en la ISO."""
+def test_programs_tree_with_own_recipes(window, tmp_path):
+    """Un solo árbol: primero tus programas y luego el catálogo, todos con «En el instalador» y
+    «Marcado de serie»."""
     toml = create(window, tmp_path)
-    own = window.pages[1].own
+    page = window.pages[1]
     window.nav.setCurrentRow(1)
+    top = page.tree.topLevelItem(0)
+    assert top.text(0) == "Programas de Prueba Española" and top.child(0).text(0).startswith("¿Tienes")
+    assert page.choose_btn.objectName() == "Primary"          # sin carpeta: el botón destaca
     recetas = tmp_path / "recetas"
     for name, desc in (("primera", "La primera"), ("segunda", "La segunda"), ("python-lib", "Librería")):
         (recetas / name).mkdir(parents=True)
         (recetas / name / "PKGBUILD").write_text(f'pkgname={name}\npkgdesc="{desc}"\n')
     (recetas / "sin-receta").mkdir()
-    assert not own.set_folder(recetas / "sin-receta")        # sin recetas dentro: error visible
-    assert not own.error.isHidden()
-    assert own.set_folder(recetas / "primera")               # una receta suelta: vale su carpeta
-    items = own.items()
-    assert [(it.text(0), it.text(2)) for it in items] == [("Primera", "La primera"),
-                                                          ("Segunda", "La segunda")]  # sin la librería
-    assert own.chosen() == [str(recetas / "primera"), str(recetas / "segunda")]   # al elegir, todas
-    items[1].setCheckState(own.ISO, Qt.Unchecked)            # la ISO, sin «segunda»
-    assert items[1].text(own.DEFAULT) == "(no va en la ISO)"
-    items[0].setCheckState(own.DEFAULT, Qt.Unchecked)        # «primera» va, pero sin marcar
+    assert not page.set_folder(recetas / "sin-receta")       # sin recetas dentro: error visible
+    assert not page.error.isHidden()
+    assert page.set_folder(recetas / "primera")              # una receta suelta: vale su carpeta
+    own = page.rows("own")
+    assert [(r.text(page.NAME), r.text(page.DESC)) for r in own] == [("Primera", "La primera"),
+                                                                     ("Segunda", "La segunda")]
+    assert page.choose_btn.objectName() == ""
+    own[1].setCheckState(page.OFFER, Qt.Unchecked)            # la ISO, sin «segunda»
+    assert own[1].text(page.DEFAULT) == "(no se ofrece)"
+    own[0].setCheckState(page.DEFAULT, Qt.Unchecked)          # «primera» va, pero sin marcar
+    brave = next(r for r in page.rows("item") if r.data(page.NAME, Qt.UserRole)[1] == "brave")
+    brave.setCheckState(page.OFFER, Qt.Unchecked)             # Brave fuera del instalador
     window.nav.setCurrentRow(0)
     saved = load_project(toml)
     assert saved.own_folder == str(recetas) and saved.own_pkgbuilds == [str(recetas / "primera")]
     assert saved.own_not_default == [str(recetas / "primera")]
-    window.nav.setCurrentRow(1)                              # «segunda» sigue, sin marcar
-    assert [(it.checkState(own.ISO), it.checkState(own.DEFAULT)) for it in own.items()] == [
+    from isoinstall.backend.catalog import load_catalog
+    cat = load_catalog(saved.catalog_path())
+    assert cat.item("brave").hidden and "brave" not in cat.offered().defaults()
+    assert "brave-bin" not in cat.aur_packages()              # ni se compila
+    window.nav.setCurrentRow(1)                               # al volver, todo sigue igual
+    assert [(r.checkState(page.OFFER), r.checkState(page.DEFAULT)) for r in page.rows("own")] == [
         (Qt.Checked, Qt.Unchecked), (Qt.Unchecked, Qt.Checked)]
 
 
@@ -184,4 +194,4 @@ def test_new_project_remembers_recipes_folder(window, tmp_path):
     saved = load_project(toml)
     assert saved.own_folder == str(recetas)
     assert saved.own_pkgbuilds == [str(recetas / "primera")]      # la librería entra sola al crear
-    assert window.pages[1].own.choose_btn.objectName() == ""      # con carpeta, botón normal
+    assert window.pages[1].choose_btn.objectName() == ""          # con carpeta, botón normal

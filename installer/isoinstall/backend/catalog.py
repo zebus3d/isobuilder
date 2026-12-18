@@ -22,6 +22,7 @@ Formato:
     mime_defaults = { "x-scheme-handler/http" = "firefox.desktop" }   # app por defecto
     flatpak = []                   # apps de Flathub, p. ej. ["org.mozilla.firefox"]
     group = ""                     # los del mismo grupo se excluyen: marcar uno desmarca el resto
+    hidden = false                 # true: se queda en la lista del builder pero no se ofrece
 
 Un programa puede venir de los repositorios (packages), de AUR (aur = true) o de Flathub
 (flatpak, con packages vacío). Para dar a elegir de dónde se instala, se ponen dos programas con
@@ -52,6 +53,9 @@ class CatalogItem:
     mime_defaults: dict[str, str] = field(default_factory=dict)
     flatpak: list[str] = field(default_factory=list)   # ids de Flathub (com.brave.Browser)
     group: str = ""                 # variantes del mismo programa: solo se puede elegir una
+    # Apagado en el builder: no llega al instalador (ni se compila si es de AUR), pero se
+    # conserva en la lista para volver a ofrecerlo.
+    hidden: bool = False
 
 
 @dataclass
@@ -72,7 +76,12 @@ class Catalog:
         return next((i for i in self.items() if i.id == item_id), None)
 
     def defaults(self) -> list[str]:
-        return [i.id for i in self.items() if i.default]
+        return [i.id for i in self.items() if i.default and not i.hidden]
+
+    def offered(self) -> "Catalog":
+        """Solo lo que se ofrece al instalar (sin lo oculto ni las categorías que se queden vacías)."""
+        cats = [Category(c.id, c.name, [i for i in c.items if not i.hidden]) for c in self.categories]
+        return Catalog([c for c in cats if c.items])
 
     def mime_defaults(self, selected: list[str]) -> dict[str, str]:
         """Asociaciones por defecto; si dos programas elegidos piden lo mismo, gana el primero."""
@@ -111,7 +120,7 @@ class Catalog:
         return refs
 
     def aur_packages(self) -> list[str]:
-        return [p for i in self.items() if i.aur for p in i.packages]
+        return [p for i in self.items() if i.aur and not i.hidden for p in i.packages]
 
     def resolve(self, selected: list[str]) -> tuple[list[str], list[str], list[str]]:
         """Ids elegidos → (paquetes, servicios, repos), sin repetir y en orden estable."""
@@ -147,7 +156,8 @@ def parse_catalog(data: dict) -> Catalog:
                 description=it.get("description", ""), default=bool(it.get("default", False)),
                 services=list(it.get("services", [])), repos=list(it.get("repos", [])),
                 aur=bool(it.get("aur", False)), mime_defaults=dict(it.get("mime_defaults", {})),
-                flatpak=list(it.get("flatpak", [])), group=it.get("group", "")))
+                flatpak=list(it.get("flatpak", [])), group=it.get("group", ""),
+                hidden=bool(it.get("hidden", False))))
         cats.append(cat)
     return Catalog(cats)
 
@@ -157,5 +167,7 @@ def load_catalog(path: Path | None = None) -> Catalog:
     for candidate in ([path] if path else [ISO_FILE, BUILTIN_FILE]):
         if candidate and candidate.is_file():
             with candidate.open("rb") as fh:
-                return parse_catalog(tomllib.load(fh))
+                catalog = parse_catalog(tomllib.load(fh))
+            # El instalador solo ve lo que se ofrece; el builder (con path) lo ve todo.
+            return catalog if path else catalog.offered()
     return Catalog()
