@@ -508,3 +508,16 @@ def test_flatpak_variants_and_flathub():
     # Sin Flatpak, nada de Flathub.
     none = build_plan(cfg(software=["brave"]), hw(), PROFILES, cat)
     assert not any("flatpak" in a.display() for s in none.steps for a in s.actions)
+
+
+def test_starship_prompt_of_the_distro():
+    """Con Starship, el prompt de serie es el de la distro (una línea), salvo el propio del usuario."""
+    plan = build_plan(cfg(software=["starship"]), hw(), PROFILES, CATALOG)
+    writes = {a.path: a.content for s in plan.steps for a in s.actions if isinstance(a, WriteFile)}
+    assert "add_newline = false" in writes["/etc/starship.toml"]
+    bashrc = writes["/etc/bash.bashrc"]
+    assert ('[ -f "$HOME/.config/starship.toml" ] || export STARSHIP_CONFIG=/etc/starship.toml'
+            in bashrc) and bashrc.index("STARSHIP_CONFIG") < bashrc.index("starship init bash")
+    plain = build_plan(cfg(software=[]), hw(), PROFILES, CATALOG)
+    assert not any(isinstance(a, WriteFile) and a.path == "/etc/starship.toml"
+                   for s in plain.steps for a in s.actions)

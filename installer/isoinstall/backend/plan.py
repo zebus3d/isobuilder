@@ -306,13 +306,27 @@ def hidden_launcher(name: str) -> str:
     return f"[Desktop Entry]\nType=Application\nName={name}\nNoDisplay=true\n"
 
 
+# El prompt de serie es /etc/starship.toml (el de la distro): Starship solo lee el del usuario, así
+# que se le indica con STARSHIP_CONFIG mientras el usuario no tenga su ~/.config/starship.toml.
+STARSHIP_SYSTEM = "/etc/starship.toml"
 STARSHIP_INIT = {
-    "/etc/bash.bashrc": '\n# Prompt con Starship (ajústalo en ~/.config/starship.toml)\n'
+    "/etc/bash.bashrc": '\n# Prompt con Starship: el de la distro, o el tuyo si creas ~/.config/starship.toml\n'
+                        '[ -f "$HOME/.config/starship.toml" ] || export STARSHIP_CONFIG=/etc/starship.toml\n'
                         '[[ $- == *i* ]] && command -v starship >/dev/null && eval "$(starship init bash)"\n',
-    "/etc/zsh/zshrc": '\n# Prompt con Starship (ajústalo en ~/.config/starship.toml)\n'
+    "/etc/zsh/zshrc": '\n# Prompt con Starship: el de la distro, o el tuyo si creas ~/.config/starship.toml\n'
+                      '[ -f "$HOME/.config/starship.toml" ] || export STARSHIP_CONFIG=/etc/starship.toml\n'
                       '[[ -o interactive ]] && (( $+commands[starship] )) && eval "$(starship init zsh)"\n',
-    "/etc/fish/conf.d/starship.fish": 'status is-interactive; and type -q starship; and starship init fish | source\n',
+    "/etc/fish/conf.d/starship.fish": '# Prompt con Starship: el de la distro, o el tuyo si creas ~/.config/starship.toml\n'
+                                      'test -f ~/.config/starship.toml; or set -gx STARSHIP_CONFIG /etc/starship.toml\n'
+                                      'status is-interactive; and type -q starship; and starship init fish | source\n',
 }
+# El de la ISO (si el autor de la distro puso el suyo en el proyecto) y, si no, el del instalador.
+STARSHIP_FILES = [Path("/etc/isoinstall/starship.toml"),
+                  Path(__file__).resolve().parent.parent / "starship.toml"]
+
+
+def starship_config() -> str:
+    return next((f.read_text() for f in STARSHIP_FILES if f.is_file()), "")
 
 
 def _system_step(cfg: InstallConfig, repos: list[str], drivers: DriverPlan, laptop: bool,
@@ -355,6 +369,9 @@ def _system_step(cfg: InstallConfig, repos: list[str], drivers: DriverPlan, lapt
         for path, wanted in shells.items():
             if wanted:
                 step.add(WriteFile(path, STARSHIP_INIT[path], append=path.endswith("rc")))
+        config = starship_config()
+        if config:
+            step.add(WriteFile(STARSHIP_SYSTEM, config))
     return step
 
 

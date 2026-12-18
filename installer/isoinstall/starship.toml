@@ -1,0 +1,53 @@
+# Prompt de Starship de serie: minimalista y en UNA sola línea.
+#
+# Lo usan todos los usuarios que no tengan su propio ~/.config/starship.toml. Para cambiarlo
+# solo para ti, cópialo ahí y edítalo:  cp /etc/starship.toml ~/.config/starship.toml
+# Para volver al de Starship por defecto (en dos líneas), deja ese fichero vacío.
+# Temas ya hechos:  starship preset --list
+
+# Todo en una sola linea (sin saltos de linea)
+add_newline = false
+
+# Formato compacto: el simbolo de escritura va junto al resto,
+# no en su propia linea
+format = "$username$hostname$directory$git_branch$git_status$character"
+
+# Simbolo de escritura, pegado a la informacion (sin salto),
+# en color verde cuando el comando anterior tuvo exito
+[character]
+success_symbol = "[❯](bold green)"
+
+# Desactiva el icono (patito) y la version de Python
+[python]
+disabled = true
+
+# Usuario: minimo (solo cuando hace falta distinguir)
+[username]
+style_user = "bold green"
+style_root = "bold red"
+format = "[$user]($style) "
+
+# Directorio: muestra la ruta de forma compacta
+[directory]
+style = "bold blue"
+truncate_to_repo = true
+
+# Rama git en cyan, sin el icono raro (solo "main" en texto)
+[git_branch]
+style = "bold cyan"
+format = "[$branch]($style)"
+
+# Estado de git: texto claro en vez de simbolos raros.
+# Solo se muestra cuando hay algo (modificado/nuevo/etc).
+[git_status]
+style = "bold yellow"
+format = "[$all_status$ahead_behind]($style)"
+# Sustituye los simbolos por defecto por texto legible
+untracked = "·nuevo"
+modified = "·mod"
+staged = "·staged"
+deleted = "·del"
+renamed = "·ren"
+ahead = "·adelantado"
+diverged = "·divergido"
+behind = "·atrasado"

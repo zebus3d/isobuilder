@@ -337,6 +337,9 @@ def _installer_data(air: Path, p: Project, catalog_src: Path | None, plasma_prof
     (etc / "project.json").write_text(json.dumps(project_json, indent=2, ensure_ascii=False))
     if catalog_src and catalog_src.is_file():
         (etc / "catalog.toml").write_text(own_category(catalog_src.read_text(), own_programs, p.name))
+    # El prompt de la distro: starship.toml junto a distro.toml. Sin él, el instalador usa el suyo.
+    if (p.root / "starship.toml").is_file():
+        shutil.copy2(p.root / "starship.toml", etc / "starship.toml")
     if plasma_profile:
         prof = etc / "profiles"
         prof.mkdir(exist_ok=True)
