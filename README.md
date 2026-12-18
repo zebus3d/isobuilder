@@ -1,7 +1,7 @@
 # isobuilder
 
 Constructor de ISOs de Arch Linux con **instalador propio en terminal** (Textual), al estilo del
-desaparecido Anarchy Linux pero con aspecto moderno: color real, ratón y teclado, en kitty.
+desaparecido Anarchy Linux pero con aspecto moderno: se maneja con ratón y teclado, en kitty.
 
 ## Capturas
 
@@ -32,8 +32,11 @@ desaparecido Anarchy Linux pero con aspecto moderno: color real, ratón y teclad
 ## Qué hace
 
 - **Builder** (`isobuilder`, CLI y GUI PySide6): a partir de un proyecto TOML genera la ISO con
-  `archiso` (perfil `releng`), compila lo que haga falta de AUR (Brave, drivers NVIDIA antiguos,
-  yay solo si hace falta…) en un **repo local que viaja dentro de la ISO**, y empaqueta **tu configuración de Plasma**.
+  `archiso` (perfil `releng`) y empaqueta **tu configuración de Plasma**. Lo que no está en los
+  repos oficiales (de AUR: Brave, drivers NVIDIA antiguos, yay si hace falta; y tus programas
+  propios) se compila al construir y va precompilado dentro de la ISO, para instalarlo sin
+  compilar nada. Ese repo solo se usa durante la instalación: después, el sistema se actualiza
+  por internet como cualquier Arch (`pacman` los oficiales, `yay` los de AUR).
 - **ISO con dos entradas de arranque**:
   - **Instalar** (la primera): el instalador a pantalla completa del tirón, dentro de `cage` +
     `kitty` (respaldo: `foot` sin OpenGL y, por último, la consola).
