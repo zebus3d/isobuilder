@@ -8,7 +8,7 @@ import traceback
 from pathlib import Path
 
 from PySide6.QtCore import QSettings
-from PySide6.QtGui import QKeySequence, QShortcut
+from PySide6.QtGui import QGuiApplication, QKeySequence, QShortcut
 from PySide6.QtWidgets import (QApplication, QFileDialog, QHBoxLayout, QLineEdit, QListWidget,
                                QListWidgetItem, QMainWindow, QMessageBox, QStackedWidget, QVBoxLayout,
                                QWidget)
@@ -121,11 +121,25 @@ class WelcomePage(QWidget):
         self.window_.open_project(toml)
 
 
+# Alto suficiente para que «Programas» (tus programas y la lista del catálogo) se vea sin scroll,
+# pero sin pasarse nunca del alto útil de la pantalla (sin paneles) en monitores pequeños.
+WINDOW_SIZE = (1180, 970)
+
+
+def initial_size() -> tuple[int, int]:
+    width, height = WINDOW_SIZE
+    screen = QGuiApplication.primaryScreen()
+    if screen is not None:
+        area = screen.availableGeometry()
+        width, height = min(width, area.width()), min(height, area.height())
+    return width, height
+
+
 class MainWindow(QMainWindow):
     def __init__(self, autoload: bool = True, settings: QSettings | None = None) -> None:
         super().__init__()
         self.setWindowTitle("isobuilder")
-        self.resize(1180, 840)
+        self.resize(*initial_size())
         # Los tests pasan su propio QSettings: nunca tocan la configuración real del usuario.
         self.settings = settings or QSettings("isobuilder", "isobuilder")
         self.project = None
