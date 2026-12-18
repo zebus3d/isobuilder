@@ -236,6 +236,13 @@ RadioSet:focus {
     background: $panel;
 }
 
+/* Sin el foco, Textual deja una banda gris en la opción donde estaba el cursor, que no tiene por
+   qué ser la elegida y parece una selección. La elegida ya se ve por su punto verde: la banda
+   solo se ve con el foco, como cursor. */
+RadioSet:blur > RadioButton.-selected > .toggle--label {
+    background: transparent;
+}
+
 /* Botones finos: una línea, sin bisel. */
 Button {
     border: none;

@@ -20,6 +20,12 @@ Formato:
     repos = []                     # repos a activar, p. ej. ["multilib"] para Steam
     aur = false                    # true: el builder lo compila de AUR al repo local de la ISO
     mime_defaults = { "x-scheme-handler/http" = "firefox.desktop" }   # app por defecto
+    flatpak = []                   # apps de Flathub, p. ej. ["org.mozilla.firefox"]
+    group = ""                     # los del mismo grupo se excluyen: marcar uno desmarca el resto
+
+Un programa puede venir de los repositorios (packages), de AUR (aur = true) o de Flathub
+(flatpak, con packages vacío). Para dar a elegir de dónde se instala, se ponen dos programas con
+el mismo group: «Firefox» y «Firefox (Flatpak)».
 """
 
 from __future__ import annotations
@@ -44,6 +50,8 @@ class CatalogItem:
     aur: bool = False               # el builder lo compila desde AUR y lo mete en el repo local
     # Aplicación por defecto si se elige: {"x-scheme-handler/http": "brave-browser.desktop"}
     mime_defaults: dict[str, str] = field(default_factory=dict)
+    flatpak: list[str] = field(default_factory=list)   # ids de Flathub (com.brave.Browser)
+    group: str = ""                 # variantes del mismo programa: solo se puede elegir una
 
 
 @dataclass
@@ -75,6 +83,33 @@ class Catalog:
                 result.setdefault(mime, desktop)
         return result
 
+    def exclusive(self, selected: list[str]) -> list[str]:
+        """Quita las variantes repetidas de un mismo grupo: se queda la primera elegida."""
+        seen: set[str] = set()
+        result = []
+        for item_id in selected:
+            item = self.item(item_id)
+            if item and item.group:
+                if item.group in seen:
+                    continue
+                seen.add(item.group)
+            result.append(item_id)
+        return result
+
+    def same_group(self, item_id: str) -> list[str]:
+        """Las otras variantes del grupo de item_id (las que hay que desmarcar al marcarlo)."""
+        item = self.item(item_id)
+        if not item or not item.group:
+            return []
+        return [i.id for i in self.items() if i.group == item.group and i.id != item_id]
+
+    def flatpaks(self, selected: list[str]) -> list[str]:
+        refs: list[str] = []
+        for item_id in selected:
+            item = self.item(item_id)
+            refs += [r for r in (item.flatpak if item else []) if r not in refs]
+        return refs
+
     def aur_packages(self) -> list[str]:
         return [p for i in self.items() if i.aur for p in i.packages]
 
@@ -99,7 +134,10 @@ def parse_catalog(data: dict) -> Catalog:
     for c in data.get("category", []):
         cat = Category(id=c["id"], name=c.get("name", c["id"]))
         for it in c.get("item", []):
-            pkgs = list(it.get("packages") or [it.get("package") or it["id"]])
+            if it.get("flatpak"):
+                pkgs = list(it.get("packages", []))      # de Flathub: puede no tener paquetes
+            else:
+                pkgs = list(it.get("packages") or [it.get("package") or it["id"]])
             item_id = it.get("id") or pkgs[0]
             if item_id in seen:
                 raise ValueError(f"Programa repetido en el catálogo: {item_id!r}")
@@ -108,7 +146,8 @@ def parse_catalog(data: dict) -> Catalog:
                 id=item_id, name=it.get("name", item_id), packages=pkgs,
                 description=it.get("description", ""), default=bool(it.get("default", False)),
                 services=list(it.get("services", [])), repos=list(it.get("repos", [])),
-                aur=bool(it.get("aur", False)), mime_defaults=dict(it.get("mime_defaults", {}))))
+                aur=bool(it.get("aur", False)), mime_defaults=dict(it.get("mime_defaults", {})),
+                flatpak=list(it.get("flatpak", [])), group=it.get("group", "")))
         cats.append(cat)
     return Catalog(cats)
 

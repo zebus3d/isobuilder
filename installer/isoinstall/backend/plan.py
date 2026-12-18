@@ -58,8 +58,11 @@ def build_plan(cfg: InstallConfig, hw: Hardware, profiles: dict[str, DesktopProf
         raise PlanError(f"Escritorio desconocido: {cfg.desktop}")
 
     disk_step, lay = build_disk_step(cfg, hw, label=cfg.distro_id)
-    selected = catalog.defaults() if cfg.software is None else cfg.software
+    selected = catalog.exclusive(catalog.defaults() if cfg.software is None else cfg.software)
     sw_pkgs, sw_services, sw_repos = catalog.resolve(selected)
+    flatpaks = catalog.flatpaks(selected)
+    if flatpaks and "flatpak" not in sw_pkgs:
+        sw_pkgs.append("flatpak")
     multilib = "multilib" in sw_repos
     drivers = (choose_drivers(hw.pci, hw.cpu_vendor, hw.laptop, multilib, cfg.nvidia_driver, cfg.kernel)
                if cfg.gpu_drivers else DriverPlan(packages=["linux-firmware"]))
@@ -94,6 +97,8 @@ def build_plan(cfg: InstallConfig, hw: Hardware, profiles: dict[str, DesktopProf
         steps.append(_snapshots_step())
     steps.append(Step("services", "Activar servicios").add(*(chroot("systemctl", "enable", s)
                                                             for s in services)))
+    if "flatpak" in packages:
+        steps.append(_flatpak_step(flatpaks))
     if post_scripts:
         steps.append(_post_step(post_scripts))
     # Los paquetes descargados (~2 GB) no le sirven a nadie en el disco instalado.
@@ -246,6 +251,55 @@ HIDDEN_LAUNCHERS = {
     "bvnc": "Avahi VNC Server Browser", "avahi-discover": "Avahi Zeroconf Browser",
     "cups": "Manage Printing",
 }
+
+
+# Flathub. Siempre que se instale Flatpak (por una app de Flathub o porque se marcó «Flatpak») se
+# añade Flathub, el repositorio oficial: sin él, Flatpak y Discover no tienen de dónde instalar.
+# Las apps elegidas se instalan durante la instalación (es un netinstall: hay red). Si algo falla,
+# el mismo script lo reintenta en cada arranque hasta conseguirlo y deja una marca. Con las
+# apps va el tema Breeze de GTK, para que las de GTK (y los diálogos de Chromium) se vean como
+# Plasma; los diálogos de abrir y guardar ya son los de KDE por xdg-desktop-portal-kde.
+FLATHUB = "https://dl.flathub.org/repo/flathub.flatpakrepo"
+FLATPAK_THEME = "org.gtk.Gtk3theme.Breeze"
+FLATPAK_SCRIPT = "/usr/local/lib/isoinstall/flatpak-apps.sh"
+FLATPAK_DONE = "/var/lib/isoinstall/flatpak-apps.done"
+FLATPAK_UNIT = "isoinstall-flatpak-apps.service"
+
+
+def flatpak_script(refs: list[str]) -> str:
+    lines = ["#!/bin/sh",
+             "# Añade Flathub e instala las apps elegidas al instalar el sistema.",
+             "set -e",
+             f"flatpak remote-add --if-not-exists flathub {FLATHUB}"]
+    if refs:
+        lines.append("flatpak install -y --noninteractive --or-update flathub "
+                     + " ".join([*refs, FLATPAK_THEME]))
+    lines += [f"mkdir -p {Path(FLATPAK_DONE).parent}", f"touch {FLATPAK_DONE}"]
+    return "\n".join(lines) + "\n"
+
+
+FLATPAK_SERVICE = f"""[Unit]
+Description=Añadir Flathub e instalar las apps elegidas al instalar el sistema
+Wants=network-online.target
+After=network-online.target
+ConditionPathExists=!{FLATPAK_DONE}
+
+[Service]
+Type=oneshot
+ExecStart={FLATPAK_SCRIPT}
+
+[Install]
+WantedBy=multi-user.target
+"""
+
+
+def _flatpak_step(refs: list[str]) -> Step:
+    return Step("flatpak", "Flathub y sus apps").add(
+        WriteFile(FLATPAK_SCRIPT, flatpak_script(refs), mode=0o755),
+        WriteFile(f"/etc/systemd/system/{FLATPAK_UNIT}", FLATPAK_SERVICE),
+        chroot("systemctl", "enable", FLATPAK_UNIT),
+        # Si falla (sin red en este momento, Flathub caído…), lo reintenta el servicio al arrancar.
+        chroot(FLATPAK_SCRIPT, check=False))
 
 
 def hidden_launcher(name: str) -> str:

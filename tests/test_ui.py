@@ -164,3 +164,22 @@ async def test_partition_editor_shrink_windows():
         await pilot.pause()
         assert app.panels[3].save(app.cfg) == []
         assert app.cfg.disk.shrink == ed.d.shrink and app.cfg.disk.create[0].start > s.end
+
+
+async def test_software_variants_are_exclusive():
+    """Marcar «Brave (Flatpak)» desmarca «Brave» (y al revés): solo una variante por programa."""
+    from textual.widgets import SelectionList
+    app = make_app()
+    async with app.run_test(size=SIZE) as pilot:
+        app._go(6)
+        await pilot.pause()
+        browsers = app.query_one("#sel-browsers", SelectionList)
+        assert "brave" in browsers.selected and "brave-flatpak" not in browsers.selected
+        index = next(i for i in range(browsers.option_count)
+                     if browsers.get_option_at_index(i).value == "brave-flatpak")
+        browsers.highlighted = index
+        browsers.focus()
+        await pilot.press("space")                # como lo haría el usuario
+        await pilot.pause()
+        assert "brave-flatpak" in browsers.selected and "brave" not in browsers.selected
+        assert "Flathub" in str(app.query_one("#sw-summary").render())

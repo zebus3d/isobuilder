@@ -2,17 +2,90 @@
 # default = true → viene marcado de serie; el usuario puede quitarlo.
 
 [[category]]
-id = "internet"
-name = "Internet"
+id = "browsers"
+name = "Navegadores"
 
 [[category.item]]
 id = "brave"
 name = "Brave"
-description = "Navegador web rápido con bloqueo de anuncios (navegador por defecto)"
+description = "Navegador rápido que bloquea anuncios (el de por defecto)"
 packages = ["brave-bin"]
 aur = true
 default = true
+group = "brave"
 mime_defaults = { "x-scheme-handler/http" = "brave-browser.desktop", "x-scheme-handler/https" = "brave-browser.desktop", "text/html" = "brave-browser.desktop", "application/xhtml+xml" = "brave-browser.desktop" }
+
+[[category.item]]
+id = "brave-flatpak"
+name = "Brave (Flatpak)"
+description = "El mismo Brave desde Flathub, aislado del sistema (sandbox)"
+packages = []
+flatpak = ["com.brave.Browser"]
+group = "brave"
+mime_defaults = { "x-scheme-handler/http" = "com.brave.Browser.desktop", "x-scheme-handler/https" = "com.brave.Browser.desktop", "text/html" = "com.brave.Browser.desktop", "application/xhtml+xml" = "com.brave.Browser.desktop" }
+
+[[category.item]]
+id = "firefox"
+name = "Firefox"
+description = "Navegador web de Mozilla"
+packages = ["firefox"]
+group = "firefox"
+mime_defaults = { "x-scheme-handler/http" = "firefox.desktop", "x-scheme-handler/https" = "firefox.desktop", "text/html" = "firefox.desktop", "application/xhtml+xml" = "firefox.desktop" }
+
+[[category.item]]
+id = "firefox-flatpak"
+name = "Firefox (Flatpak)"
+description = "Firefox desde Flathub, aislado del sistema (sandbox)"
+packages = []
+flatpak = ["org.mozilla.firefox"]
+group = "firefox"
+mime_defaults = { "x-scheme-handler/http" = "org.mozilla.firefox.desktop", "x-scheme-handler/https" = "org.mozilla.firefox.desktop", "text/html" = "org.mozilla.firefox.desktop", "application/xhtml+xml" = "org.mozilla.firefox.desktop" }
+
+[[category.item]]
+id = "vivaldi"
+name = "Vivaldi"
+description = "Navegador muy configurable, con correo y calendario"
+packages = ["vivaldi"]
+group = "vivaldi"
+mime_defaults = { "x-scheme-handler/http" = "vivaldi-stable.desktop", "x-scheme-handler/https" = "vivaldi-stable.desktop", "text/html" = "vivaldi-stable.desktop", "application/xhtml+xml" = "vivaldi-stable.desktop" }
+
+[[category.item]]
+id = "vivaldi-flatpak"
+name = "Vivaldi (Flatpak)"
+description = "Vivaldi desde Flathub, aislado del sistema (sandbox)"
+packages = []
+flatpak = ["com.vivaldi.Vivaldi"]
+group = "vivaldi"
+mime_defaults = { "x-scheme-handler/http" = "com.vivaldi.Vivaldi.desktop", "x-scheme-handler/https" = "com.vivaldi.Vivaldi.desktop", "text/html" = "com.vivaldi.Vivaldi.desktop", "application/xhtml+xml" = "com.vivaldi.Vivaldi.desktop" }
+
+[[category.item]]
+id = "chromium"
+name = "Chromium"
+description = "Navegador de código abierto en el que se basa Chrome"
+packages = ["chromium"]
+group = "chromium"
+mime_defaults = { "x-scheme-handler/http" = "chromium.desktop", "x-scheme-handler/https" = "chromium.desktop", "text/html" = "chromium.desktop", "application/xhtml+xml" = "chromium.desktop" }
+
+[[category.item]]
+id = "chromium-flatpak"
+name = "Chromium (Flatpak)"
+description = "Chromium desde Flathub, aislado del sistema (sandbox)"
+packages = []
+flatpak = ["org.chromium.Chromium"]
+group = "chromium"
+mime_defaults = { "x-scheme-handler/http" = "org.chromium.Chromium.desktop", "x-scheme-handler/https" = "org.chromium.Chromium.desktop", "text/html" = "org.chromium.Chromium.desktop", "application/xhtml+xml" = "org.chromium.Chromium.desktop" }
+
+[[category.item]]
+id = "chrome-flatpak"
+name = "Google Chrome (Flatpak)"
+description = "El navegador de Google, desde Flathub"
+packages = []
+flatpak = ["com.google.Chrome"]
+mime_defaults = { "x-scheme-handler/http" = "com.google.Chrome.desktop", "x-scheme-handler/https" = "com.google.Chrome.desktop", "text/html" = "com.google.Chrome.desktop", "application/xhtml+xml" = "com.google.Chrome.desktop" }
+
+[[category]]
+id = "internet"
+name = "Internet"
 
 [[category.item]]
 id = "discord"
@@ -34,19 +107,6 @@ name = "qBittorrent"
 description = "Cliente BitTorrent"
 packages = ["qbittorrent"]
 default = true
-
-[[category.item]]
-id = "firefox"
-name = "Firefox"
-description = "Navegador web de Mozilla"
-packages = ["firefox"]
-mime_defaults = { "x-scheme-handler/http" = "firefox.desktop", "x-scheme-handler/https" = "firefox.desktop", "text/html" = "firefox.desktop" }
-
-[[category.item]]
-id = "chromium"
-name = "Chromium"
-description = "Navegador web de código abierto de Google"
-packages = ["chromium"]
 
 [[category.item]]
 id = "thunderbird"

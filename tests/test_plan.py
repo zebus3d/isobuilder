@@ -478,3 +478,33 @@ def test_dependency_launchers_are_hidden():
     plain = build_plan(cfg(desktop="none"), hw(), PROFILES, CATALOG)
     assert not any(a.path.startswith("/usr/local/share/applications/")
                    for s in plain.steps for a in s.actions if isinstance(a, WriteFile))
+
+
+def test_flatpak_variants_and_flathub():
+    cat = parse_catalog({"category": [{"id": "b", "name": "Navegadores", "item": [
+        {"id": "brave", "packages": ["brave-bin"], "aur": True, "group": "brave", "default": True},
+        {"id": "brave-flatpak", "packages": [], "flatpak": ["com.brave.Browser"], "group": "brave",
+         "mime_defaults": {"text/html": "com.brave.Browser.desktop"}},
+        {"id": "flatpak", "packages": ["flatpak"]}]}]})
+    assert cat.item("brave-flatpak").packages == []                 # de Flathub: sin paquetes
+    assert cat.same_group("brave") == ["brave-flatpak"]
+    assert cat.exclusive(["brave-flatpak", "brave", "flatpak"]) == ["brave-flatpak", "flatpak"]
+
+    plan = build_plan(cfg(software=["brave-flatpak", "brave"]), hw(), PROFILES, cat)
+    assert "flatpak" in plan.packages and "brave-bin" not in plan.packages   # solo una variante
+    writes = {a.path: a for s in plan.steps for a in s.actions if isinstance(a, WriteFile)}
+    script = writes["/usr/local/lib/isoinstall/flatpak-apps.sh"]
+    assert script.mode == 0o755
+    assert "remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo" in script.content
+    assert "com.brave.Browser org.gtk.Gtk3theme.Breeze" in script.content
+    assert "text/html=com.brave.Browser.desktop" in writes["/etc/xdg/mimeapps.list"].content
+    assert ("arch-chroot", "/mnt", "systemctl", "enable", "isoinstall-flatpak-apps.service") in argvs(plan)
+
+    # Solo «Flatpak», sin apps: igualmente se añade Flathub (sin instalar nada).
+    only = build_plan(cfg(software=["flatpak"]), hw(), PROFILES, cat)
+    script = next(a for s in only.steps for a in s.actions
+                  if isinstance(a, WriteFile) and a.path.endswith("flatpak-apps.sh"))
+    assert "remote-add" in script.content and "flatpak install" not in script.content
+    # Sin Flatpak, nada de Flathub.
+    none = build_plan(cfg(software=["brave"]), hw(), PROFILES, cat)
+    assert not any("flatpak" in a.display() for s in none.steps for a in s.actions)

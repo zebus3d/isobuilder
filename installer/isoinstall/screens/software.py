@@ -64,13 +64,27 @@ class SoftwareStep(StepPanel):
             n = sum(1 for i in cat.items if i.id in chosen)
             self.query_one(f"#cat-{cat.id}", Collapsible).title = \
                 f"{cat.name}  ·  {n} de {len(cat.items)}"
+        flatpaks = self.state.catalog.flatpaks(sel)
         text = f"{len(sel)} programas elegidos ({len(pkgs)} paquetes)."
+        if flatpaks:
+            text += f" {len(flatpaks)} de Flathub (se descargan al instalar)."
         if "multilib" in repos:
             text += " Se activará el repositorio multilib (32 bits)."
         self.query_one("#sw-summary", Static).update(text)
 
     def on_selection_list_selected_changed(self, _event) -> None:
         self._summary()
+
+    def on_selection_list_selection_toggled(self, event: SelectionList.SelectionToggled) -> None:
+        """Variantes del mismo programa («Brave» y «Brave (Flatpak)»): marcar una desmarca las
+        demás, que pueden estar en otra lista."""
+        item_id = event.selection.value
+        if item_id not in event.selection_list.selected:
+            return
+        others = set(self.state.catalog.same_group(item_id))
+        for sl in self.query(SelectionList):
+            for other in others & set(sl.selected):
+                sl.deselect(other)
 
     def on_button_pressed(self, event: Button.Pressed) -> None:
         if event.button.id == "sw-defaults":
@@ -80,7 +94,7 @@ class SoftwareStep(StepPanel):
         self._summary()
 
     def save(self, cfg) -> list[str]:
-        cfg.software = self._selected()
+        cfg.software = self.state.catalog.exclusive(self._selected())
         extra = self.query_one("#extra", Input).value.split()
         bad = [p for p in extra if not PKG_NAME.match(p)]
         if bad:
