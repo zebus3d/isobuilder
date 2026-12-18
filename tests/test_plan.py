@@ -465,3 +465,16 @@ def test_plan_python_modules_are_found_like_on_the_iso(tmp_path, monkeypatch):
                   log_path=tmp_path / "log")
     ex.run([Step("x", "x").add(Cmd("python3", "-c", "import isoinstall.backend.mirrors; print('ok')"))])
     assert lines == ["ok"]
+
+
+def test_dependency_launchers_are_hidden():
+    """Las herramientas de Qt, Vulkan, V4L2… que arrastra Plasma no salen en el menú."""
+    plan = build_plan(cfg(), hw(), PROFILES, CATALOG)
+    writes = {a.path: a.content for s in plan.steps for a in s.actions if isinstance(a, WriteFile)}
+    designer = writes["/usr/local/share/applications/designer.desktop"]
+    assert designer.startswith("[Desktop Entry]\n") and "NoDisplay=true" in designer
+    assert "/usr/local/share/applications/qv4l2.desktop" in writes
+    # Sin escritorio no hay menú que limpiar.
+    plain = build_plan(cfg(desktop="none"), hw(), PROFILES, CATALOG)
+    assert not any(a.path.startswith("/usr/local/share/applications/")
+                   for s in plain.steps for a in s.actions if isinstance(a, WriteFile))

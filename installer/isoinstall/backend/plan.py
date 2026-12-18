@@ -230,6 +230,28 @@ def _set_password(user: str, password: str, password_hash: str) -> Cmd:
 
 
 # Starship pinta el prompt de todas las terminales del sistema (bash, zsh y fish).
+# Lanzadores que se cuelan en el menú como dependencias del escritorio y que nadie ha elegido:
+# las herramientas de desarrollo de Qt (qt6-tools, que necesitan kwin y plasma-workspace), las
+# de prueba de cámaras V4L2 (v4l-utils, por ffmpeg), las de Vulkan (por el Centro de
+# información), lstopo (hwloc), las de avahi y la web de CUPS (las impresoras ya se configuran en
+# Preferencias del sistema). No se pueden desinstalar sin romper lo que las necesita, así que
+# solo se ocultan: un .desktop con el mismo nombre en /usr/local/share/applications tiene
+# prioridad sobre el del paquete y no lo pisa ninguna actualización. Para volver a ver uno,
+# basta con borrar su fichero de esa carpeta.
+HIDDEN_LAUNCHERS = {
+    "designer": "Qt Widgets Designer", "linguist": "Qt Linguist", "assistant": "Qt Assistant",
+    "qdbusviewer": "Qt D-Bus Viewer", "qv4l2": "Qt V4L2 test Utility",
+    "qvidcap": "Qt V4L2 video capture utility", "vkcube": "Vulkan Cube", "vkcubepp": "Vulkan Cube",
+    "lstopo": "Hardware Locality lstopo", "bssh": "Avahi SSH Server Browser",
+    "bvnc": "Avahi VNC Server Browser", "avahi-discover": "Avahi Zeroconf Browser",
+    "cups": "Manage Printing",
+}
+
+
+def hidden_launcher(name: str) -> str:
+    return f"[Desktop Entry]\nType=Application\nName={name}\nNoDisplay=true\n"
+
+
 STARSHIP_INIT = {
     "/etc/bash.bashrc": '\n# Prompt con Starship (ajústalo en ~/.config/starship.toml)\n'
                         '[[ $- == *i* ]] && command -v starship >/dev/null && eval "$(starship init bash)"\n',
@@ -266,6 +288,10 @@ def _system_step(cfg: InstallConfig, repos: list[str], drivers: DriverPlan, lapt
                  chroot("mkinitcpio", "-P"))
     if laptop:
         step.add(WriteFile("/etc/X11/xorg.conf.d/30-touchpad.conf", TOUCHPAD_XORG))
+    if cfg.desktop != "none":
+        for desktop_id, name in HIDDEN_LAUNCHERS.items():
+            step.add(WriteFile(f"/usr/local/share/applications/{desktop_id}.desktop",
+                               hidden_launcher(name)))
     if mime:
         step.add(WriteFile("/etc/xdg/mimeapps.list", "[Default Applications]\n"
                            + "".join(f"{k}={v}\n" for k, v in mime.items())))
