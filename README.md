@@ -36,7 +36,10 @@ desaparecido Anarchy Linux pero con aspecto moderno: se maneja con ratón y tecl
   repos oficiales (de AUR: Brave, drivers NVIDIA antiguos, yay si hace falta; y tus programas
   propios) se compila al construir y va precompilado dentro de la ISO, para instalarlo sin
   compilar nada. Ese repo solo se usa durante la instalación: después, el sistema se actualiza
-  por internet como cualquier Arch (`pacman` los oficiales, `yay` los de AUR).
+  por internet como cualquier Arch (`pacman` los oficiales, `yay` los de AUR). Tus programas
+  se actualizan si los publicas en un repo de pacman firmado (`[own] remote_name`, `remote_url`
+  y `remote_key`): el instalador mete su clave y su sección en el `pacman.conf` instalado. Lo
+  que no publiques ahí se queda en la versión de la ISO.
 - **ISO con dos entradas de arranque**:
   - **Instalar** (la primera): el instalador a pantalla completa del tirón, dentro de `cage` +
     `kitty` (respaldo: `foot` sin OpenGL y, por último, la consola).

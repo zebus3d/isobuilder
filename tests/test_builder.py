@@ -463,3 +463,30 @@ def test_own_program_not_checked_by_default(project, releng, tmp_path):
                             own_programs=programs)
     cat = load_catalog(prof / "airootfs/etc/isoinstall/catalog.toml")
     assert cat.item("miapp").default and not cat.item("otra").default and not cat.item("miapp-ia").default
+
+
+def test_remote_repo_goes_to_installer(project, releng, tmp_path):
+    import shutil as sh
+    from isobuilder.core.tomlwrite import save_project
+    key = Path.home() / "github/pkgbuilds/zebus3d.gpg"
+    if not key.is_file() or not sh.which("gpg"):
+        pytest.skip("sin la clave del repo o sin gpg")
+    sh.copy(key, project.root / "repo.gpg")
+    project.own_remote_name, project.own_remote_key = "zebus3d", "repo.gpg"
+    project.own_remote_url = "https://github.com/zebus3d/pkgbuilds/releases/download/x86_64"
+    save_project(project)
+    project = load_project(project.path)
+    assert project.own_remote_name == "zebus3d" and project.own_remote_key == "repo.gpg"
+    prof = generate_profile(project, tmp_path / "norepo", releng=releng,
+                            catalog_src=project.catalog_path(), plasma_profile=False)
+    data = json.loads((prof / "airootfs/etc/isoinstall/project.json").read_text())
+    remote = data["remote_repo"]
+    assert remote["url"] == project.own_remote_url and re.fullmatch(r"[0-9A-F]{40}", remote["fingerprint"])
+    assert "BEGIN PGP PUBLIC KEY BLOCK" in remote["key"]
+
+
+def test_remote_repo_needs_all_three(project):
+    project.own_remote_url = "https://example.org/repo"
+    assert any("los tres o ninguno" in e for e in project.validate())
+    project.own_remote_name, project.own_remote_key = "zebus3d", "no-existe.gpg"
+    assert any("No existe la clave" in e for e in project.validate())

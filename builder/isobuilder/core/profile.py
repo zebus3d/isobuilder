@@ -8,12 +8,14 @@ from __future__ import annotations
 import json
 import re
 import shutil
+import subprocess
 import tomllib
 from pathlib import Path
 
 from isoinstall.backend.catalog import load_catalog, parse_catalog
 
 from .project import Project
+from .runner import BuildError
 from .tomlwrite import catalog_to_toml
 
 RELENG = Path("/usr/share/archiso/configs/releng")
@@ -326,6 +328,19 @@ def own_category(catalog_text: str, programs: list, distro_name: str = "") -> st
     return "\n".join(lines[:first] + block + [""] + lines[first:]) + "\n"
 
 
+def key_fingerprint(armored: str) -> str:
+    """La huella de la clave pública (para que el instalador la dé por buena con pacman-key)."""
+    try:
+        out = subprocess.run(["gpg", "--batch", "--with-colons", "--show-keys"], input=armored,
+                             capture_output=True, text=True, check=True).stdout
+    except (OSError, subprocess.CalledProcessError) as exc:
+        raise BuildError(f"No se puede leer la clave del repo con gpg: {exc}") from exc
+    fprs = [ln.split(":")[9] for ln in out.splitlines() if ln.startswith("fpr:")]
+    if not fprs:
+        raise BuildError("La clave del repo (own.remote_key) no es una clave pública de GPG.")
+    return fprs[0]
+
+
 def _installer_data(air: Path, p: Project, catalog_src: Path | None, plasma_profile: bool,
                     own_programs: list) -> None:
     etc = air / "etc/isoinstall"
@@ -335,6 +350,10 @@ def _installer_data(air: Path, p: Project, catalog_src: Path | None, plasma_prof
         defaults["desktop"] = "plasma"
     project_json = {"distro_name": p.name, "distro_id": p.id, "local_repo": f"/opt/{p.id}/repo",
                     "defaults": defaults, "theme": p.installer_theme}
+    if p.own_remote_url:
+        key = p.own_remote_key_path().read_text()
+        project_json["remote_repo"] = {"name": p.own_remote_name, "url": p.own_remote_url,
+                                       "key": key, "fingerprint": key_fingerprint(key)}
     (etc / "project.json").write_text(json.dumps(project_json, indent=2, ensure_ascii=False))
     if catalog_src and catalog_src.is_file():
         # A la ISO solo va lo que se ofrece: lo apagado en el builder se queda fuera.

@@ -329,6 +329,20 @@ def starship_config() -> str:
     return next((f.read_text() for f in STARSHIP_FILES if f.is_file()), "")
 
 
+def remote_repo_actions(repo: dict) -> list:
+    """El repo por internet de los programas propios en el sistema instalado: su clave en el
+    llavero de pacman (firmada en local, como hace EndeavourOS con la suya) y su sección en
+    pacman.conf. Lo que vino del repo local de la ISO se actualiza desde aquí con pacman -Syu."""
+    if not repo.get("url"):
+        return []
+    name, key_file = repo["name"], f"/etc/pacman.d/{repo['name']}.gpg"
+    return [WriteFile(key_file, repo["key"]),
+            chroot("pacman-key", "--add", key_file),
+            chroot("pacman-key", "--lsign-key", repo["fingerprint"]),
+            WriteFile("/etc/pacman.conf", f"\n[{name}]\nSigLevel = Required DatabaseRequired\n"
+                                          f"Server = {repo['url']}\n", append=True)]
+
+
 def _system_step(cfg: InstallConfig, repos: list[str], drivers: DriverPlan, laptop: bool,
                  mime: dict[str, str], packages: list[str] | None = None) -> Step:
     step = Step("system", "Ajustes del sistema")
@@ -349,6 +363,7 @@ def _system_step(cfg: InstallConfig, repos: list[str], drivers: DriverPlan, lapt
     step.add(Cmd("python3", "-m", "isoinstall.backend.mirrors", "target", check=False))
     if "multilib" in repos:
         step.add(chroot("sed", "-i", ENABLE_MULTILIB, "/etc/pacman.conf"))
+    step.add(*remote_repo_actions(cfg.remote_repo))
     if drivers.remove_kms_hook:
         # Lo único que cambia el initramfs tras pacstrap (que ya lo generó al instalar el
         # kernel): solo entonces se rehace.

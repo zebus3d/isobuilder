@@ -49,10 +49,13 @@ def project_to_toml(p: Project) -> str:
         table("catalog", {"file": p.catalog_file}),
         table("post_install", {"scripts": [rel(s) for s in p.script_paths()]}),
         table("own", {"folder": p.own_folder, "pkgbuilds": p.own_pkgbuilds,
-                      "not_default": p.own_not_default},
+                      "not_default": p.own_not_default,
+                      **({"remote_name": p.own_remote_name, "remote_url": p.own_remote_url,
+                          "remote_key": p.own_remote_key} if p.own_remote_url else {})},
               "Tus propios programas: folder es la carpeta con todas tus recetas (PKGBUILD),\n"
               "# pkgbuilds las que van en la ISO y not_default las que el instalador ofrece sin\n"
-              "# marcar. Las librerías que necesiten se añaden solas"),
+              "# marcar. Las librerías que necesiten se añaden solas. remote_*: el repo de pacman\n"
+              "# por internet (firmado) con el que el sistema instalado los actualiza"),
     ]
     return "\n".join(parts)
 

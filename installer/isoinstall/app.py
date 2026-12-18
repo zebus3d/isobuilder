@@ -279,6 +279,7 @@ def initial_config(project: dict) -> InstallConfig:
     cfg.distro_id = project.get("distro_id", cfg.distro_id)
     cfg.hostname = project.get("distro_id", cfg.hostname)
     cfg.local_repo = project.get("local_repo", "")
+    cfg.remote_repo = dict(project.get("remote_repo", {}))
     for key, value in project.get("defaults", {}).items():
         if hasattr(cfg, key) and not key.startswith("disk"):
             setattr(cfg, key, value)

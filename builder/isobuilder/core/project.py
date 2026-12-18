@@ -61,6 +61,11 @@ class Project:
     own_pkgbuilds: list[str] = field(default_factory=list)   # recetas propias elegidas para la ISO
     own_folder: str = ""                    # carpeta con todas tus recetas (p. ej. ~/github/pkgbuilds)
     own_not_default: list[str] = field(default_factory=list)  # van en la ISO pero salen desmarcadas
+    # Repo de pacman por internet con tus programas (p. ej. la release de ~/github/pkgbuilds): el
+    # sistema instalado lo usa para actualizarlos con pacman -Syu. Vacío = solo los de la ISO.
+    own_remote_name: str = ""               # nombre del repo en pacman.conf (el de su .db)
+    own_remote_url: str = ""                # https://… donde están el .db y los paquetes
+    own_remote_key: str = ""                # clave pública (.gpg) con la que están firmados
     services_live: list[str] = field(default_factory=list)
 
     # --- rutas derivadas -----------------------------------------------------------------------
@@ -108,6 +113,9 @@ class Project:
             return []
         return sorted(d for d in folder.iterdir() if (d / "PKGBUILD").is_file())
 
+    def own_remote_key_path(self) -> Path | None:
+        return (self.root / Path(self.own_remote_key).expanduser()).resolve() if self.own_remote_key else None
+
     def script_paths(self) -> list[Path]:
         return [self.root / s for s in self.post_install_scripts]
 
@@ -129,6 +137,16 @@ class Project:
         folder = self.own_folder_path()
         if folder and not folder.is_dir():
             errors.append(f"No existe la carpeta de tus recetas {folder}")
+        remote = [self.own_remote_name, self.own_remote_url, self.own_remote_key]
+        if any(remote) and not all(remote):
+            errors.append("own: remote_name, remote_url y remote_key van juntos (los tres o ninguno).")
+        if self.own_remote_name and not PKG_RE.match(self.own_remote_name):
+            errors.append(f"own.remote_name no es un nombre de repo válido: {self.own_remote_name}")
+        if self.own_remote_url and not self.own_remote_url.startswith("https://"):
+            errors.append("own.remote_url tiene que empezar por https://")
+        key = self.own_remote_key_path()
+        if key and not key.is_file():
+            errors.append(f"No existe la clave del repo {key}")
         for s in self.script_paths():
             if not s.is_file():
                 errors.append(f"No existe el script {s}")
@@ -170,6 +188,9 @@ def load_project(path: str | Path) -> Project:
         own_pkgbuilds=list(data.get("own", {}).get("pkgbuilds", [])),
         own_folder=data.get("own", {}).get("folder", ""),
         own_not_default=list(data.get("own", {}).get("not_default", [])),
+        own_remote_name=data.get("own", {}).get("remote_name", ""),
+        own_remote_url=data.get("own", {}).get("remote_url", ""),
+        own_remote_key=data.get("own", {}).get("remote_key", ""),
     )
     errors = p.validate()
     if errors:
@@ -222,4 +243,7 @@ scripts = []                # scripts bash que se ejecutan dentro del sistema in
 folder = ""                 # carpeta con tus recetas (PKGBUILD), cada una en su subcarpeta
 pkgbuilds = []              # las que van en la ISO: se compilan y el instalador las ofrece
 not_default = []            # de las anteriores, las que el instalador ofrece sin marcar
+remote_name = ""            # opcional: repo de pacman por internet con tus programas, para que
+remote_url = ""             #   el sistema instalado los actualice (nombre, https://… y la
+remote_key = ""             #   clave pública .gpg que los firma). Los tres o ninguno
 '''

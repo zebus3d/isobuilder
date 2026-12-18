@@ -521,3 +521,15 @@ def test_starship_prompt_of_the_distro():
     plain = build_plan(cfg(software=[]), hw(), PROFILES, CATALOG)
     assert not any(isinstance(a, WriteFile) and a.path == "/etc/starship.toml"
                    for s in plain.steps for a in s.actions)
+
+
+def test_remote_repo_in_installed_system():
+    repo = {"name": "zebus3d", "url": "https://example.org/x86_64", "key": "CLAVE", "fingerprint": "ABCD"}
+    plan = build_plan(cfg(remote_repo=repo), hw(), PROFILES, CATALOG)
+    cmds = argvs(plan)
+    assert ("arch-chroot", "/mnt", "pacman-key", "--lsign-key", "ABCD") in cmds
+    writes = [a for s in plan.steps for a in s.actions if isinstance(a, WriteFile)]
+    conf = [w for w in writes if w.path == "/etc/pacman.conf"]
+    assert conf and conf[0].append and "[zebus3d]" in conf[0].content
+    assert "Server = https://example.org/x86_64" in conf[0].content
+    assert not [a for a in argvs(build_plan(cfg(), hw(), PROFILES, CATALOG)) if "pacman-key" in a]

@@ -119,6 +119,9 @@ class InstallConfig:
     distro_name: str = "Arch Linux"
     distro_id: str = "arch"
     local_repo: str = ""            # ruta al repo local dentro de la ISO, si existe
+    # Repo de pacman por internet con los programas propios (name, url, key, fingerprint): el
+    # sistema instalado lo usa para actualizarlos. Vacío = no hay.
+    remote_repo: dict = field(default_factory=dict)
     post_install_dir: str = "/etc/isoinstall/post.d"
 
     # --- JSON ---------------------------------------------------------------
