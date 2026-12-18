@@ -13,15 +13,15 @@ desaparecido Anarchy Linux pero con aspecto moderno: color real, ratón y teclad
 
 **Instalador**: en terminal (kitty), con ratón y teclado. Capturas en modo prueba (`isoinstall --demo`).
 
-| Bienvenida | Disco |
+| 1. Bienvenida y tu equipo | 4. Dónde instalar (junto a Windows) |
 |---|---|
 | ![Bienvenida](docs/capturas/instalador-bienvenida.png) | ![Disco](docs/capturas/instalador-disco.png) |
 
-| Escritorio | Programas |
+| 6. Elegir el escritorio (Plasma, GNOME…) | 7. Elegir los programas |
 |---|---|
 | ![Escritorio](docs/capturas/instalador-escritorio.png) | ![Programas](docs/capturas/instalador-programas.png) |
 
-| Resumen | Instalando |
+| 9. Resumen antes de instalar | Instalación terminada |
 |---|---|
 | ![Resumen](docs/capturas/instalador-resumen.png) | ![Instalando](docs/capturas/instalador-instalando.png) |
 
