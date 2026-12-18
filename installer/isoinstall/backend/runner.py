@@ -16,6 +16,15 @@ from typing import Callable
 from .actions import TARGET, Cmd, Step, WriteFile
 
 LOG_PATH = Path("/tmp/isoinstall.log")
+# Carpeta que contiene el paquete isoinstall (/usr/lib/isoinstall en la ISO). Solo el lanzador
+# la pone en sys.path: sin esto, los `python3 -m isoinstall.…` del plan no encuentran el módulo.
+PACKAGE_ROOT = str(Path(__file__).resolve().parents[2])
+
+
+def child_env(**extra: str) -> dict[str, str]:
+    """Entorno para los subprocesos: el de ahora con PACKAGE_ROOT delante en PYTHONPATH."""
+    path = os.pathsep.join(p for p in (PACKAGE_ROOT, os.environ.get("PYTHONPATH", "")) if p)
+    return dict(os.environ, PYTHONPATH=path, **extra)
 
 
 @dataclass
@@ -105,7 +114,7 @@ class Executor:
             out_path.parent.mkdir(parents=True, exist_ok=True)
             out_file = out_path.open("a", encoding="utf-8")
         tail: list[str] = []
-        env = dict(os.environ, LC_ALL="C.UTF-8", TERM="dumb")
+        env = child_env(LC_ALL="C.UTF-8", TERM="dumb")
         try:
             self._proc = subprocess.Popen(
                 cmd.argv, stdin=subprocess.PIPE if cmd.stdin is not None else subprocess.DEVNULL,

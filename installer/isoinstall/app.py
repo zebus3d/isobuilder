@@ -95,13 +95,15 @@ class IsoInstallApp(App):
         if self.dry_run or not self.online or self._mirrors_for == country or os.geteuid() != 0:
             return
         import subprocess
+
+        from .backend.runner import child_env
         self._mirrors_for = country
         try:
             with open("/tmp/isoinstall-mirrors-prefetch.log", "a") as log:
                 subprocess.Popen([sys.executable, "-m", "isoinstall.backend.mirrors", "live", "--reuse",
                                   *([country] if country else [])],
                                  stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
-                                 start_new_session=True)
+                                 start_new_session=True, env=child_env())
         except OSError:
             self._mirrors_for = None
 

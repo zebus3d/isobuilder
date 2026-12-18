@@ -450,3 +450,18 @@ def test_fetch_runs_right_before_pacstrap():
     argv = [a.argv for a in step.actions if hasattr(a, "argv")]
     assert argv[0][:4] == ("python3", "-m", "isoinstall.backend.mirrors", "fetch")
     assert argv[0][4:] == argv[1][3:] and argv[1][:2] == ("pacstrap", "-K")
+
+
+def test_plan_python_modules_are_found_like_on_the_iso(tmp_path, monkeypatch):
+    """En la ISO el paquete está en /usr/lib/isoinstall y solo el lanzador lo pone en sys.path:
+    los `python3 -m isoinstall.…` del plan fallaban con ModuleNotFoundError (y no se medían
+    los mirrors ni se bajaba nada en paralelo)."""
+    from isoinstall.backend.actions import Step
+    from isoinstall.backend.runner import Executor
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("PYTHONPATH", raising=False)
+    lines = []
+    ex = Executor(on_event=lambda e: lines.append(e.text) if e.kind == "line" else None,
+                  log_path=tmp_path / "log")
+    ex.run([Step("x", "x").add(Cmd("python3", "-c", "import isoinstall.backend.mirrors; print('ok')"))])
+    assert lines == ["ok"]
