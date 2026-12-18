@@ -3,6 +3,28 @@
 Constructor de ISOs de Arch Linux con **instalador propio en terminal** (Textual), al estilo del
 desaparecido Anarchy Linux pero con aspecto moderno: color real, ratón y teclado, en kitty.
 
+## Capturas
+
+**Builder**: preparar la distro en cinco pasos, con lo que verá quien la instale.
+
+| Tu distro | Programas | Crear la ISO |
+|---|---|---|
+| ![Tu distro](docs/capturas/builder-tu-distro.png) | ![Programas](docs/capturas/builder-programas.png) | ![Crear la ISO](docs/capturas/builder-crear-iso.png) |
+
+**Instalador**: en terminal (kitty), con ratón y teclado. Capturas en modo prueba (`isoinstall --demo`).
+
+| Bienvenida | Disco |
+|---|---|
+| ![Bienvenida](docs/capturas/instalador-bienvenida.png) | ![Disco](docs/capturas/instalador-disco.png) |
+
+| Escritorio | Programas |
+|---|---|
+| ![Escritorio](docs/capturas/instalador-escritorio.png) | ![Programas](docs/capturas/instalador-programas.png) |
+
+| Resumen | Instalando |
+|---|---|
+| ![Resumen](docs/capturas/instalador-resumen.png) | ![Instalando](docs/capturas/instalador-instalando.png) |
+
 ## Qué hace
 
 - **Builder** (`isobuilder`, CLI y GUI PySide6): a partir de un proyecto TOML genera la ISO con
