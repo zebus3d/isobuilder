@@ -55,7 +55,7 @@ class SummaryStep(StepPanel):
             disk_line += "".join(f"\n· {c}" for c in changes(d, hw.disks))
         user = cfg.user.username + (" · administrador (sudo)" if cfg.user.sudo else "") \
             + (" · root bloqueado" if cfg.lock_root else "")
-        for key, value in [
+        rows = [
             ("Idioma", f"{cfg.locale} · teclado {cfg.xkb_layout} · {cfg.timezone}"),
             ("Disco", disk_line),
             ("Arranque", f"{cfg.bootloader} ({'UEFI' if hw.uefi else 'BIOS'})"),
@@ -65,7 +65,10 @@ class SummaryStep(StepPanel):
             ("Drivers", "\n".join(plan.drivers.notes) or "los libres de siempre"),
             ("Usuario", user),
             ("En total", f"{len(plan.packages)} paquetes · servicios: {', '.join(plan.services)}"),
-        ]:
+        ]
+        for i, (key, value) in enumerate(rows):
+            if i:
+                table.add_row("", "")   # una línea en blanco entre apartados: no se mezclan
             table.add_row(key, value)
         self.query_one("#summary", Static).update(table)
         danger = plan.destructive_commands()
