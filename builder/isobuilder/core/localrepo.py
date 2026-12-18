@@ -175,6 +175,7 @@ class OwnPackage:
     description: str
     main: bool = True       # en una receta con varios paquetes, solo el primero; los demás son extras
     title: str = ""         # nombre para la gente («WPS Radar»), no el del paquete
+    depends: list[str] = field(default_factory=list)   # solo los nombres, sin versión
 
     def __post_init__(self) -> None:
         self.title = self.title or pretty_name(self.name)
@@ -204,15 +205,20 @@ def srcinfo(pkgdir: Path) -> list[OwnPackage]:
     """Nombres y descripciones de un PKGBUILD (makepkg --printsrcinfo, sin compilar nada)."""
     out = subprocess.run(["makepkg", "--printsrcinfo"], cwd=pkgdir, capture_output=True,
                          text=True, check=True).stdout
-    desc, pkgs = "", []
+    # En .SRCINFO va primero la sección pkgbase (lo común) y luego una por paquete. Las
+    # dependencias comunes se suman a las de cada paquete: para saber qué librerías propias
+    # hacen falta basta con no quedarse corto.
+    desc, pkgs, base_deps = "", [], []
     for line in out.splitlines():
         key, _, value = line.strip().partition(" = ")
         if key == "pkgdesc" and not pkgs:
             desc = value
         elif key == "pkgname":
-            pkgs.append(OwnPackage(value, desc, main=not pkgs))
+            pkgs.append(OwnPackage(value, desc, main=not pkgs, depends=list(base_deps)))
         elif key == "pkgdesc" and pkgs:
             pkgs[-1].description = value
+        elif key == "depends":
+            (pkgs[-1].depends if pkgs else base_deps).append(dep_name(value))
     # Nombre visible: el del .desktop si lo hay; un extra (myprinter-ia) lleva el del principal
     # delante («MyPrinter IA»).
     names = _desktop_names(pkgdir)
@@ -274,6 +280,41 @@ def build_own_pkgbuild(runner: Runner, pkgdir: Path, src: Path | None = None) ->
 
 def is_program(pkg: OwnPackage) -> bool:
     return not pkg.name.startswith(LIBRARY_PREFIXES)
+
+
+def is_library_recipe(pkgdir: Path) -> bool:
+    """Por el nombre de la carpeta, sin ejecutar makepkg (la GUI lo usa al pintar la lista)."""
+    return pkgdir.name.startswith(LIBRARY_PREFIXES)
+
+
+_PKGDESC = re.compile(r"""^\s*pkgdesc=(["'])(.*?)\1""", re.M)
+
+
+def recipe_summary(pkgdir: Path) -> tuple[str, str]:
+    """Nombre visible y descripción de una receta leyendo el PKGBUILD como texto: es instantáneo,
+    a diferencia de makepkg --printsrcinfo, y para enseñarlo en una lista basta."""
+    text = (pkgdir / "PKGBUILD").read_text(errors="replace")
+    m = _PKGDESC.search(text)
+    title = _desktop_names(pkgdir).get(pkgdir.name) or pretty_name(pkgdir.name)
+    return title, (m.group(2) if m else "")
+
+
+def libraries_needed(chosen: list[list[OwnPackage]],
+                     candidates: dict[Path, list[OwnPackage]]) -> list[Path]:
+    """Recetas de librerías que hacen falta para las elegidas, también de forma indirecta
+    (una librería que necesita otra). chosen: los paquetes de cada receta elegida;
+    candidates: las librerías disponibles que no están elegidas, con sus paquetes."""
+    wanted = {d for pkgs in chosen for p in pkgs for d in p.depends}
+    added: list[Path] = []
+    changed = True
+    while changed:
+        changed = False
+        for path, pkgs in candidates.items():
+            if path not in added and any(p.name in wanted for p in pkgs):
+                added.append(path)
+                wanted |= {d for p in pkgs for d in p.depends}
+                changed = True
+    return added
 
 
 def make_repo(runner: Runner, repo_dir: Path, repo_name: str, packages: list[Path]) -> Path:

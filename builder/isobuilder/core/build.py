@@ -114,12 +114,18 @@ def build(project: Project, on_event: Callable | None = None, opts: BuildOptions
             r.emit("line", "aviso: no hay Plasma capturado; ejecuta «isobuilder capture-plasma». "
                            "Se usará el Plasma de serie.")
     own_programs: list[localrepo.OwnPackage] = []
-    for src in project.own_pkgbuild_dirs():
+    chosen = project.own_pkgbuild_dirs()
+    recipes = {src: _srcinfo(src) for src in chosen}
+    # Las librerías de la carpeta de recetas (python-claude-agent-sdk…) no se eligen: entran
+    # solas si algún programa elegido las necesita.
+    libs = {d: _srcinfo(d) for d in project.own_folder_recipes()
+            if d not in recipes and localrepo.is_library_recipe(d)}
+    for lib in localrepo.libraries_needed(list(recipes.values()), libs):
+        r.emit("line", f"Librería que necesitan tus programas: {lib.name}")
+        recipes[lib] = libs[lib]
+    for src, pkgs in recipes.items():
         r.emit("line", f"Programa propio: {src}")
-        try:
-            own_programs += [p for p in localrepo.srcinfo(src) if localrepo.is_program(p)]
-        except (OSError, subprocess.CalledProcessError) as exc:
-            raise BuildError(f"El PKGBUILD de {src} tiene un error: {exc}") from exc
+        own_programs += [p for p in pkgs if localrepo.is_program(p)]
         packages += localrepo.build_own_pkgbuild(r, localrepo.prepare_own_pkg(work, src), src)
 
     step(3)
@@ -154,6 +160,13 @@ def build(project: Project, on_event: Callable | None = None, opts: BuildOptions
     (iso.parent / (iso.name + ".sha256")).write_text(f"{digest}  {iso.name}\n")
     r.emit("done", f"{iso}  ({iso.stat().st_size / 1024**3:.2f} GiB)")
     return iso
+
+
+def _srcinfo(src: Path) -> list[localrepo.OwnPackage]:
+    try:
+        return localrepo.srcinfo(src)
+    except (OSError, subprocess.CalledProcessError) as exc:
+        raise BuildError(f"El PKGBUILD de {src} tiene un error: {exc}") from exc
 
 
 def sha256(path: Path) -> str:

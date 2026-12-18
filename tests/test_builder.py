@@ -409,3 +409,22 @@ def test_root_steps_say_why(monkeypatch):
     monkeypatch.setattr(os, "geteuid", lambda: 1000)
     r.run_root(["true"], reason="Para crear la ISO.")
     assert [(e.kind, e.text) for e in events][0] == ("auth", "Para crear la ISO.")
+
+
+def test_srcinfo_depends_and_libraries_needed(tmp_path):
+    def recipe(name, depends):
+        d = tmp_path / name
+        d.mkdir()
+        (d / "PKGBUILD").write_text(MINI_PKGBUILD.format(name=name, desc=name)
+                                    + f"depends=({' '.join(depends)})\n")
+        return d
+    app = recipe("forja", ["python", "'python-sdk>=0.2'"])
+    sdk = recipe("python-sdk", ["python-base"])
+    base = recipe("python-base", [])
+    other = recipe("python-otra", [])
+    assert localrepo.srcinfo(app)[0].depends == ["python", "python-sdk"]
+    libs = {d: localrepo.srcinfo(d) for d in (sdk, base, other)}
+    # La que necesita Forja y, a su vez, la que necesita esa; la que no usa nadie, no.
+    assert localrepo.libraries_needed([localrepo.srcinfo(app)], libs) == [sdk, base]
+    assert localrepo.is_library_recipe(sdk) and not localrepo.is_library_recipe(app)
+    assert localrepo.recipe_summary(app) == ("Forja", "forja")

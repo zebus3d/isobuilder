@@ -48,8 +48,9 @@ def project_to_toml(p: Project) -> str:
         table("plasma", {"capture": p.plasma_capture, "profile_name": p.plasma_profile_name}),
         table("catalog", {"file": p.catalog_file}),
         table("post_install", {"scripts": [rel(s) for s in p.script_paths()]}),
-        table("own", {"pkgbuilds": p.own_pkgbuilds},
-              "Tus propios programas (carpetas con un PKGBUILD): van en la ISO marcados de serie"),
+        table("own", {"folder": p.own_folder, "pkgbuilds": p.own_pkgbuilds},
+              "Tus propios programas: folder es la carpeta con todas tus recetas (PKGBUILD) y\n"
+              "# pkgbuilds, las que van en la ISO. Las librerías que necesiten se añaden solas"),
     ]
     return "\n".join(parts)
 

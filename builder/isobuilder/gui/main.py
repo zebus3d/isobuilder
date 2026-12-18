@@ -128,6 +128,7 @@ class MainWindow(QMainWindow):
         # Los tests pasan su propio QSettings: nunca tocan la configuración real del usuario.
         self.settings = settings or QSettings("isobuilder", "isobuilder")
         self.project = None
+        self._disk: tuple = ()          # cómo estaban los ficheros del proyecto al leerlos o guardarlos
 
         self.pages = [ProjectPage(), SoftwarePage(), PlasmaPage(), BuildPage(self.save), TestPage(),
                       PackagesPage()]
@@ -228,6 +229,8 @@ class MainWindow(QMainWindow):
             return
         current = self.stack.currentWidget()
         if self.project and current is not None and current is not self.pages[row]:
+            if not self._keep_mine() and self._reload(row):
+                return
             current.store(self.project)
             if not self._save_quiet():
                 self.nav.blockSignals(True)
@@ -272,13 +275,14 @@ class MainWindow(QMainWindow):
         if path:
             self.open_project(Path(path))
 
-    def open_project(self, path: Path) -> None:
+    def open_project(self, path: Path) -> bool:
         try:
             self.project = load_project(path)
         except ProjectError as exc:
             QMessageBox.warning(self, "No se puede abrir", str(exc))
-            return
+            return False
         self.settings.setValue("last_project", str(path))
+        self._disk = self._disk_stamp()
         self._show_header()
         self.saved.setText("")
         for page in self.pages:
@@ -290,6 +294,7 @@ class MainWindow(QMainWindow):
         self.stack.setCurrentIndex(0)
         self._refresh_footer(0)
         self._refresh_nav()
+        return True
 
     def _show_header(self) -> None:
         folder = str(self.project.root)
@@ -299,6 +304,56 @@ class MainWindow(QMainWindow):
         self.path_label.setText(f"Estás editando «{self.project.name}»   ·   guardada en {folder}")
         self.path_label.setToolTip(str(self.project.root))
 
+    # Cambios hechos fuera de la app ----------------------------------------------------------
+    # La app guarda el proyecto entero tal como lo tiene en memoria. Si mientras está abierta
+    # alguien cambia distro.toml o catalog.toml (a mano, otra ventana, un script), guardar sin
+    # mirar los pisaría sin avisar. Por eso se recuerda cómo estaban en el disco al leerlos o
+    # guardarlos y, antes de volver a guardar, se compara.
+
+    def _disk_stamp(self) -> tuple:
+        paths = [self.project.path, self.project.catalog_path()] if self.project else []
+        return tuple((p.stat().st_mtime_ns, p.stat().st_size) if p and p.is_file() else None
+                     for p in paths)
+
+    def _keep_mine(self) -> bool:
+        """True si se puede guardar lo de la app: nada ha cambiado fuera o el usuario lo ha
+        elegido. False si hay que recargar lo del disco (lo que hay en la app se descarta)."""
+        if self.project is None or self._disk_stamp() == self._disk:
+            return True
+        return self._ask_external_change() == "overwrite"
+
+    def _ask_external_change(self) -> str:
+        box = QMessageBox(self)
+        box.setIcon(QMessageBox.Warning)
+        box.setWindowTitle("El proyecto ha cambiado fuera de la app")
+        box.setText(f"«{self.project.path.name}» o el catálogo se han cambiado desde fuera de "
+                    "isobuilder mientras la tenías abierta (a mano, desde otra ventana o desde la "
+                    "terminal).")
+        box.setInformativeText("Cargar lo de fuera descarta lo que hayas cambiado aquí desde la "
+                               "última vez que se guardó. Guardar lo de aquí borra los cambios de "
+                               "fuera.")
+        load = box.addButton("Cargar los cambios de fuera", QMessageBox.AcceptRole)
+        box.addButton("Guardar lo de aquí encima", QMessageBox.DestructiveRole)
+        box.setDefaultButton(load)
+        box.exec()
+        return "load" if box.clickedButton() is load else "overwrite"
+
+    def _reload(self, row: int | None = None) -> bool:
+        """Vuelve a leer el proyecto del disco y se queda en la página row (o en la actual).
+        Devuelve False si lo de fuera tiene un error: open_project ya lo ha avisado y se sigue
+        con lo de la app, que se guarda encima como si el usuario lo hubiera elegido."""
+        row = self.nav.currentRow() if row is None else row
+        if not self.open_project(self.project.path):
+            return False
+        self.nav.blockSignals(True)
+        self.nav.setCurrentRow(row)
+        self.nav.blockSignals(False)
+        self.stack.setCurrentIndex(row)
+        self._refresh_footer(row)
+        self._refresh_nav()
+        self.saved.setText("Cargados los cambios de fuera ✓")
+        return True
+
     def _save_quiet(self) -> bool:
         errors = self.project.validate()
         if errors:
@@ -306,6 +361,7 @@ class MainWindow(QMainWindow):
                                 "Antes de seguir, revisa esto:\n\n" + "\n".join(errors))
             return False
         save_project(self.project)
+        self._disk = self._disk_stamp()
         self._show_header()
         self.saved.setText("Guardado automáticamente ✓")
         return True
@@ -313,6 +369,8 @@ class MainWindow(QMainWindow):
     def save(self) -> bool:
         if not self.project:
             return False
+        if not self._keep_mine() and self._reload():
+            return True     # lo del disco ya está cargado: no hay nada que guardar
         for page in self.pages:
             page.store(self.project)
         return self._save_quiet()

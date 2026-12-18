@@ -125,18 +125,44 @@ def test_hostinfo_and_make_id(tmp_path):
     assert make_id("Mi Distro Española") == "mi-distro-espanola" and make_id("123") == "d123"
 
 
-def test_add_own_pkgbuilds_folder(window, tmp_path):
+def test_own_recipes_in_programs_page(window, tmp_path):
+    """Tus programas salen en «Programas» con una casilla cada uno: marcado = va en la ISO."""
     toml = create(window, tmp_path)
-    adv = window.pages[5]
-    window.nav.setCurrentRow(5)
-    recetas = tmp_path / "recetas"
-    for name in ("uno", "dos"):
-        (recetas / name).mkdir(parents=True)
-        (recetas / name / "PKGBUILD").write_text("pkgname=x\n")
-    (recetas / "sin-receta").mkdir()
-    assert adv.add_own_folder(recetas) == [str(recetas / "dos"), str(recetas / "uno")]
-    assert adv.add_own_folder(recetas / "uno") == []           # sin repetir
-    adv.add_own_folder(recetas / "sin-receta")
-    assert not adv.own_error.isHidden()
+    own = window.pages[1].own
     window.nav.setCurrentRow(1)
-    assert load_project(toml).own_pkgbuilds == [str(recetas / "dos"), str(recetas / "uno")]
+    recetas = tmp_path / "recetas"
+    for name, desc in (("primera", "La primera"), ("segunda", "La segunda"), ("python-lib", "Librería")):
+        (recetas / name).mkdir(parents=True)
+        (recetas / name / "PKGBUILD").write_text(f'pkgname={name}\npkgdesc="{desc}"\n')
+    (recetas / "sin-receta").mkdir()
+    assert not own.set_folder(recetas / "sin-receta")        # sin recetas dentro: error visible
+    assert not own.error.isHidden()
+    assert own.set_folder(recetas / "primera")               # una receta suelta: vale su carpeta
+    texts = [own.list.item(i).text() for i in range(own.list.count())]
+    assert texts == ["Primera  —  La primera", "Segunda  —  La segunda"]    # la librería no sale
+    assert own.chosen() == [str(recetas / "primera"), str(recetas / "segunda")]   # al elegir, todas
+    own.list.item(1).setCheckState(Qt.Unchecked)             # la ISO, sin «segunda»
+    window.nav.setCurrentRow(0)
+    saved = load_project(toml)
+    assert saved.own_folder == str(recetas) and saved.own_pkgbuilds == [str(recetas / "primera")]
+    window.nav.setCurrentRow(1)                              # «segunda» sigue, sin marcar
+    assert [own.list.item(i).checkState() for i in range(own.list.count())] == [Qt.Checked, Qt.Unchecked]
+
+
+def test_external_changes_are_not_overwritten(window, tmp_path, monkeypatch):
+    """Si distro.toml cambia fuera de la app, guardar no lo pisa sin preguntar."""
+    toml = create(window, tmp_path)
+    text = toml.read_text()
+    assert text.count('name = "Prueba Española"') == 1
+    toml.write_text(text.replace('name = "Prueba Española"', 'name = "Cambiada Fuera"'))
+    asked = []
+    monkeypatch.setattr(window, "_ask_external_change", lambda: asked.append(1) or "load")
+    window.nav.setCurrentRow(2)
+    assert asked and window.project.name == "Cambiada Fuera"      # se carga lo de fuera
+    assert "Cambiada Fuera" in toml.read_text() and window.nav.currentRow() == 2
+    asked.clear()
+    window.nav.setCurrentRow(1)                              # ya está al día: no pregunta
+    assert not asked
+    toml.write_text(toml.read_text().replace("Cambiada Fuera", "Otra Vez Fuera"))
+    monkeypatch.setattr(window, "_ask_external_change", lambda: "overwrite")
+    assert window.save() and load_project(toml).name == "Cambiada Fuera"   # el usuario eligió lo suyo

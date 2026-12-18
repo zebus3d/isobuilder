@@ -58,7 +58,8 @@ class Project:
 
     catalog_file: str = ""                  # relativo al proyecto; vacío = el de ejemplo
     post_install_scripts: list[str] = field(default_factory=list)
-    own_pkgbuilds: list[str] = field(default_factory=list)   # carpetas con un PKGBUILD propio
+    own_pkgbuilds: list[str] = field(default_factory=list)   # recetas propias elegidas para la ISO
+    own_folder: str = ""                    # carpeta con todas tus recetas (p. ej. ~/github/pkgbuilds)
     services_live: list[str] = field(default_factory=list)
 
     # --- rutas derivadas -----------------------------------------------------------------------
@@ -93,6 +94,16 @@ class Project:
     def own_pkgbuild_dirs(self) -> list[Path]:
         return [(self.root / Path(d).expanduser()).resolve() for d in self.own_pkgbuilds]
 
+    def own_folder_path(self) -> Path | None:
+        return (self.root / Path(self.own_folder).expanduser()).resolve() if self.own_folder else None
+
+    def own_folder_recipes(self) -> list[Path]:
+        """Todas las recetas de la carpeta de recetas, elegidas o no (cada subcarpeta con PKGBUILD)."""
+        folder = self.own_folder_path()
+        if not folder or not folder.is_dir():
+            return []
+        return sorted(d for d in folder.iterdir() if (d / "PKGBUILD").is_file())
+
     def script_paths(self) -> list[Path]:
         return [self.root / s for s in self.post_install_scripts]
 
@@ -111,6 +122,9 @@ class Project:
         for d in self.own_pkgbuild_dirs():
             if not (d / "PKGBUILD").is_file():
                 errors.append(f"No hay PKGBUILD en {d}")
+        folder = self.own_folder_path()
+        if folder and not folder.is_dir():
+            errors.append(f"No existe la carpeta de tus recetas {folder}")
         for s in self.script_paths():
             if not s.is_file():
                 errors.append(f"No existe el script {s}")
@@ -150,6 +164,7 @@ def load_project(path: str | Path) -> Project:
         catalog_file=data.get("catalog", {}).get("file", ""),
         post_install_scripts=list(data.get("post_install", {}).get("scripts", [])),
         own_pkgbuilds=list(data.get("own", {}).get("pkgbuilds", [])),
+        own_folder=data.get("own", {}).get("folder", ""),
     )
     errors = p.validate()
     if errors:
@@ -199,5 +214,6 @@ file = "catalog.toml"       # el software que el usuario elige al instalar
 scripts = []                # scripts bash que se ejecutan dentro del sistema instalado
 
 [own]
-pkgbuilds = []              # carpetas con un PKGBUILD tuyo: se compilan, van en la ISO y salen marcados
+folder = ""                 # carpeta con tus recetas (PKGBUILD), cada una en su subcarpeta
+pkgbuilds = []              # las que van en la ISO: se compilan y el instalador las ofrece marcadas
 '''
