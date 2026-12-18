@@ -54,7 +54,12 @@ QComboBox::drop-down {{ border: none; width: 24px; }}
 QComboBox QAbstractItemView {{ background: {SURFACE}; border: 1px solid {BORDER}; }}
 QPlainTextEdit#Log {{ font-family: "JetBrains Mono", monospace; font-size: 12px; }}
 QTreeWidget::item, QListWidget::item {{ padding: 3px; }}
-QHeaderView::section {{ background: {SURFACE_ALT}; color: {MUTED}; border: none; padding: 5px; }}
+/* Línea a la derecha de cada columna: se ve dónde arrastrar para cambiar el ancho (doble clic
+   en ella la ajusta al contenido). */
+QHeaderView::section {{ background: {SURFACE_ALT}; color: {MUTED}; border: none;
+                        border-right: 1px solid {BORDER}; padding: 5px 8px; }}
+QHeaderView::section:last {{ border-right: none; }}
+QHeaderView::section:hover {{ color: {TEXT}; }}
 
 QPushButton {{ background: {SURFACE_ALT}; border: 1px solid {BORDER}; border-radius: 6px;
                padding: 7px 16px; }}

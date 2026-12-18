@@ -375,12 +375,15 @@ class SoftwarePage(Page):
         self.tree.setToolTip("«En el instalador»: se ofrece al instalar (en los tuyos, además, va en "
                              "la ISO).\n«Marcado de serie»: sale ya elegido.\n"
                              "Doble clic en un programa del catálogo para cambiarlo.")
-        # Sin scroll horizontal: la descripción se estira y se recorta (entera en el tooltip).
+        # Todas las columnas se pueden arrastrar (doble clic en la línea: ajustar al contenido). La
+        # última rellena lo que sobre; los anchos de partida caben sin scroll horizontal, y la
+        # descripción recortada se lee entera en el tooltip.
         head = self.tree.header()
-        head.setStretchLastSection(False)
-        for col, width in ((self.NAME, 210), (self.OFFER, 115), (self.DEFAULT, 120), (self.SOURCE, 200)):
+        head.setSectionResizeMode(QHeaderView.Interactive)
+        head.setStretchLastSection(True)
+        head.setMinimumSectionSize(60)
+        for col, width in ((self.NAME, 200), (self.OFFER, 120), (self.DEFAULT, 135), (self.DESC, 235)):
             self.tree.setColumnWidth(col, width)
-        head.setSectionResizeMode(self.DESC, QHeaderView.Stretch)
         self.tree.setMinimumHeight(400)
         self.tree.itemDoubleClicked.connect(self._edit)
         self.tree.itemChanged.connect(self._changed)
