@@ -4,6 +4,7 @@ from textual.app import ComposeResult
 from textual.containers import Horizontal
 from textual.widgets import Input, Select, Static, Switch
 
+from ..backend import distro
 from .base import StepPanel, field_label
 
 NVIDIA_CHOICES = [("Automático (recomendado)", "auto"),
@@ -21,14 +22,10 @@ class SystemStep(StepPanel):
         yield field_label("Nombre del equipo", "Cómo se verá en la red. Minúsculas, números y guiones.")
         yield Input(id="hostname", restrict=r"[a-z0-9-]*", max_length=32)
         yield field_label("Kernel")
-        yield Select([("linux (el estándar, recomendado)", "linux"),
-                      ("linux-lts (soporte largo, más conservador)", "linux-lts"),
-                      ("linux-zen (ajustado para escritorio y juegos)", "linux-zen")],
-                     id="kernel", allow_blank=False)
+        base = self.state.cfg.base
+        yield Select(distro.kernels(base), id="kernel", allow_blank=False)
         yield field_label("Gestor de arranque")
-        yield Select([("GRUB (recomendado: snapshots, dual boot, BIOS)", "grub"),
-                      ("systemd-boot (solo UEFI, sencillo y rápido)", "systemd-boot")],
-                     id="bootloader", allow_blank=False)
+        yield Select(distro.bootloaders(base), id="bootloader", allow_blank=False)
         yield field_label("Shell del usuario")
         yield Select([("bash", "bash"), ("zsh", "zsh"), ("fish", "fish")], id="shell", allow_blank=False)
         yield Static("Drivers", classes="section")
@@ -42,8 +39,10 @@ class SystemStep(StepPanel):
 
     def load(self, cfg) -> None:
         self.query_one("#hostname", Input).value = cfg.hostname
-        self.query_one("#kernel", Select).value = cfg.kernel
-        self.query_one("#bootloader", Select).value = cfg.bootloader
+        kernels = {v for _, v in distro.kernels(cfg.base)}
+        loaders = {v for _, v in distro.bootloaders(cfg.base)}
+        self.query_one("#kernel", Select).value = cfg.kernel if cfg.kernel in kernels else "linux"
+        self.query_one("#bootloader", Select).value = cfg.bootloader if cfg.bootloader in loaders else "grub"
         self.query_one("#shell", Select).value = cfg.shell
         self.query_one("#drivers", Switch).value = cfg.gpu_drivers
         self.query_one("#nvidia", Select).value = cfg.nvidia_driver

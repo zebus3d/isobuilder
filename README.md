@@ -1,7 +1,8 @@
 # isobuilder
 
-Constructor de ISOs de Arch Linux con **instalador propio en terminal** (Textual), al estilo del
-desaparecido Anarchy Linux pero con aspecto moderno: se maneja con ratón y teclado, en kitty.
+Constructor de ISOs de Arch Linux (y de **Void Linux**, ver más abajo) con **instalador propio en
+terminal** (Textual), al estilo del desaparecido Anarchy Linux pero con aspecto moderno: se maneja
+con ratón y teclado, en kitty.
 
 ## Capturas
 
@@ -64,13 +65,37 @@ desaparecido Anarchy Linux pero con aspecto moderno: se maneja con ratón y tecl
   - resumen con confirmación escrita antes de borrar nada y log en vivo;
   - instalación desatendida con `isoinstall --config respuestas.json --yes`.
 
+## ISOs de Void Linux
+
+Con `[distro] base = "void"` (o `isobuilder new … --base void`, o «Basada en» en la GUI) sale una
+ISO de Void Linux (glibc) con el mismo instalador. Si falta, la base es `arch`.
+
+- **Nada que instalar en tu Arch**: al construir se descargan en `work/void-tools/`, a una versión
+  fija y comprobada, `xbps-static` (sha256) y `void-mklive` (commit). Solo hacen falta `git`,
+  `curl` y `tar`. `void-mklive` hace la ISO; el paso que necesita root es la orden `mklive` de
+  `root_helper.py`, que vuelve a comprobar todos sus argumentos.
+- El repo local (instalador y tu Plasma capturado) se hace con `xbps-create` + `xbps-rindex`, sin
+  compilar nada.
+- El instalador usa `xbps-install`, `xchroot`, `xgenfstab`, `libc-locales`, dracut
+  (`xbps-reconfigure -fa`) y servicios de **runit** (`/etc/runit/runsvdir/default`). Ofrece Plasma
+  o ninguno, `linux` / `linux-lts` / `linux-mainline`, **solo GRUB** y **sin snapshots** (btrfs sí,
+  con subvolúmenes). zram con `zramen`. Los mirrors salen de una lista fija por país (sin medir).
+- NVIDIA: `nvidia` / `nvidia580` / `nvidia470` (del repo nonfree) o nouveau; Steam añade multilib.
+- **Catálogo**: cada programa puede llevar `void_packages`, `void_services` y `void_flatpak`. Lo que no
+  tiene nombre en Void se ofrece desde Flathub (Discord…) o no se ofrece (Brave va solo como
+  Flatpak).
+- **Todavía no**: tus programas (PKGBUILD), AUR, repo de pacman propio y GNOME/XFCE/Hyprland/i3. Si
+  el proyecto los tiene, se avisa al construir y se ignoran.
+- En el live, el usuario `live` lo crea el initramfs de void-mklive al arrancar; el autologin de tty1 es
+  `/etc/sv/agetty-tty1/conf` y Plasma arranca con `dbus-run-session`.
+
 ## Uso rápido
 
 ```bash
 sudo pacman -S --needed archiso base-devel git qemu-desktop edk2-ovmf
 pip install -e '.[gui,dev]'          # o en un venv
 
-isobuilder new ~/midistro --name "Mi Distro"
+isobuilder new ~/midistro --name "Mi Distro"     # --base void para una de Void
 isobuilder capture-plasma ~/midistro/distro.toml
 isobuilder build ~/midistro/distro.toml          # --skip-aur --fast para iterar rápido
 isobuilder test-vm ~/midistro/out/midistro-*.iso  # --bios / --no-gl / --qemu
@@ -85,9 +110,11 @@ comandos sin ejecutarlos.
 
 ```
 builder/isobuilder/core/   núcleo sin Qt: proyecto, repo local/AUR, Plasma, perfil, build
+builder/isobuilder/core/void/       ISOs de Void: herramientas, repo xbps, void-mklive
 builder/isobuilder/gui/    GUI PySide6
 builder/isobuilder/root_helper.py   lo único que corre como root (sudo/pkexec)
 installer/isoinstall/backend/       plan de instalación declarativo (sin Textual), drivers, catálogo
+                                    (plan.py: Arch; plan_void.py: Void; distro.py: lo que cambia)
 installer/isoinstall/screens/       pasos del asistente en Textual
 tests/                              pytest: plan en dry-run, piloto de Textual, GUI offscreen
 ```

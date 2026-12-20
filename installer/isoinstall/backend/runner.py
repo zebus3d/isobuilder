@@ -7,6 +7,7 @@ ejecuta queda en el log (`/tmp/isoinstall.log`), salvo el stdin secreto (contras
 from __future__ import annotations
 
 import os
+import re
 import subprocess
 import time
 from dataclasses import dataclass
@@ -132,6 +133,8 @@ class Executor:
         stream = proc.stderr if out_file else proc.stdout
         for raw in stream:
             line = raw.rstrip("\n")
+            if PROGRESS_RE.search(line):
+                continue        # sin terminal, xbps-install escribe una línea por cada % de descarga
             tail = (tail + [line])[-40:]
             self._line(step, line)
         rc = proc.wait()
@@ -143,6 +146,10 @@ class Executor:
                 self._emit(Event("failed", step.key, f"{cmd.display()} → código {rc}"))
                 raise StepFailed(step, cmd, rc, tail)
             self._line(step, f"(aviso: {cmd.argv[0]} terminó con código {rc}; se continúa)")
+
+
+# «linux-firmware-…xbps: [437MB 9%] 9475KB/s ETA: 00m49s»: el progreso de descarga de xbps.
+PROGRESS_RE = re.compile(r"\[\S+ \d+%\] .* ETA: ")
 
 
 def copy_log_to_target(target: str = TARGET, log_path: Path = LOG_PATH) -> None:

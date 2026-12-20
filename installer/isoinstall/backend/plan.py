@@ -50,6 +50,9 @@ class Plan:
 
 def build_plan(cfg: InstallConfig, hw: Hardware, profiles: dict[str, DesktopProfile],
                catalog: Catalog, post_scripts: list[str] | None = None) -> Plan:
+    if cfg.base == "void":
+        from .plan_void import build_void_plan
+        return build_void_plan(cfg, hw, profiles, catalog, post_scripts)
     errors = cfg.validate(hw.uefi)
     if errors:
         raise PlanError("\n".join(errors))
@@ -212,26 +215,26 @@ def _vconsole(cfg: InstallConfig) -> str:
     return f"KEYMAP={cfg.keymap}\nFONT=ter-v22n\n"
 
 
-def _users_step(cfg: InstallConfig) -> Step:
+def _users_step(cfg: InstallConfig, ch=chroot) -> Step:
     u = cfg.user
     step = Step("users", "Usuarios")
     groups = "wheel" if u.sudo else "users"
-    step.add(chroot("useradd", "-m", "-G", groups, "-s", SHELL_PATH[cfg.shell],
+    step.add(ch("useradd", "-m", "-G", groups, "-s", SHELL_PATH[cfg.shell],
                     *(("-c", u.full_name) if u.full_name else ()), u.username))
-    step.add(_set_password(u.username, u.password, u.password_hash))
+    step.add(_set_password(u.username, u.password, u.password_hash, ch))
     if u.sudo:
         step.add(WriteFile("/etc/sudoers.d/10-wheel", "%wheel ALL=(ALL:ALL) ALL\n", mode=0o440))
     if cfg.lock_root:
-        step.add(chroot("passwd", "-l", "root"))
+        step.add(ch("passwd", "-l", "root"))
     else:
-        step.add(_set_password("root", cfg.root_password, cfg.root_password_hash))
+        step.add(_set_password("root", cfg.root_password, cfg.root_password_hash, ch))
     return step
 
 
-def _set_password(user: str, password: str, password_hash: str) -> Cmd:
+def _set_password(user: str, password: str, password_hash: str, ch=chroot) -> Cmd:
     if password_hash:
-        return chroot("chpasswd", "-e", stdin=f"{user}:{password_hash}\n", secret_stdin=True)
-    return chroot("chpasswd", stdin=f"{user}:{password}\n", secret_stdin=True)
+        return ch("chpasswd", "-e", stdin=f"{user}:{password_hash}\n", secret_stdin=True)
+    return ch("chpasswd", stdin=f"{user}:{password}\n", secret_stdin=True)
 
 
 # Starship pinta el prompt de todas las terminales del sistema (bash, zsh y fish).
@@ -369,6 +372,14 @@ def _system_step(cfg: InstallConfig, repos: list[str], drivers: DriverPlan, lapt
         # kernel): solo entonces se rehace.
         step.add(chroot("sed", "-i", "/^HOOKS=/ s/ kms//", "/etc/mkinitcpio.conf"),
                  chroot("mkinitcpio", "-P"))
+    _desktop_files(step, cfg, laptop, mime, packages)
+    return step
+
+
+def _desktop_files(step: Step, cfg: InstallConfig, laptop: bool, mime: dict[str, str],
+                   packages: list[str] | None) -> None:
+    """Lo del escritorio que no depende de la base: touchpad, lanzadores ocultos, aplicaciones
+    por defecto y el prompt de Starship."""
     if laptop:
         step.add(WriteFile("/etc/X11/xorg.conf.d/30-touchpad.conf", TOUCHPAD_XORG))
     if cfg.desktop != "none":
@@ -387,10 +398,10 @@ def _system_step(cfg: InstallConfig, repos: list[str], drivers: DriverPlan, lapt
         config = starship_config()
         if config:
             step.add(WriteFile(STARSHIP_SYSTEM, config))
-    return step
 
 
-def _bootloader_step(cfg: InstallConfig, hw: Hardware, lay: Layout, kernel_params: list[str]) -> Step:
+def _bootloader_step(cfg: InstallConfig, hw: Hardware, lay: Layout, kernel_params: list[str],
+                     ch=chroot) -> Step:
     step = Step("bootloader", "Gestor de arranque")
     extra = " ".join(kernel_params)
     if cfg.bootloader == "systemd-boot":
@@ -401,7 +412,7 @@ def _bootloader_step(cfg: InstallConfig, hw: Hardware, lay: Layout, kernel_param
             options += " " + extra
         entry = (f"title   {cfg.distro_name}\nlinux   /vmlinuz-{cfg.kernel}\n"
                  f"initrd  /initramfs-{cfg.kernel}.img\noptions {options}\n")
-        step.add(chroot("bootctl", f"--esp-path={lay.esp_mount}", "install"),
+        step.add(ch("bootctl", f"--esp-path={lay.esp_mount}", "install"),
                  WriteFile(f"{lay.esp_mount}/loader/loader.conf",
                            f"default {cfg.distro_id}.conf\ntimeout 3\nconsole-mode max\neditor no\n"),
                  WriteFile(f"{lay.esp_mount}/loader/entries/{cfg.distro_id}.conf", entry),
@@ -416,17 +427,17 @@ def _bootloader_step(cfg: InstallConfig, hw: Hardware, lay: Layout, kernel_param
         sed.append(f's/^GRUB_CMDLINE_LINUX_DEFAULT="\\(.*\\)"/GRUB_CMDLINE_LINUX_DEFAULT="\\1 {extra}"/')
     if lay.keeps_other_os:
         sed.append("s/^#\\?GRUB_DISABLE_OS_PROBER=.*/GRUB_DISABLE_OS_PROBER=false/")
-    step.add(chroot("sed", "-i", "; ".join(sed), "/etc/default/grub"))
+    step.add(ch("sed", "-i", "; ".join(sed), "/etc/default/grub"))
     if hw.uefi:
-        step.add(chroot("grub-install", "--target=x86_64-efi", f"--efi-directory={lay.esp_mount}",
+        step.add(ch("grub-install", "--target=x86_64-efi", f"--efi-directory={lay.esp_mount}",
                         f"--bootloader-id={cfg.distro_id}"))
         if not lay.keeps_other_os:
             # Copia en EFI/BOOT/BOOTX64.EFI: arranca aunque la placa olvide la entrada de NVRAM.
-            step.add(chroot("grub-install", "--target=x86_64-efi", f"--efi-directory={lay.esp_mount}",
+            step.add(ch("grub-install", "--target=x86_64-efi", f"--efi-directory={lay.esp_mount}",
                             "--removable", check=False))
     else:
-        step.add(chroot("grub-install", "--target=i386-pc", lay.boot_disk))
-    step.add(chroot("grub-mkconfig", "-o", "/boot/grub/grub.cfg"))
+        step.add(ch("grub-install", "--target=i386-pc", lay.boot_disk))
+    step.add(ch("grub-mkconfig", "-o", "/boot/grub/grub.cfg"))
     return step
 
 
@@ -450,12 +461,12 @@ def _snapshots_step() -> Step:
     )
 
 
-def _post_step(scripts: list[str]) -> Step:
+def _post_step(scripts: list[str], ch=chroot) -> Step:
     step = Step("post", "Scripts de la distro")
     for i, script in enumerate(scripts):
         name = f"/root/isoinstall-post-{i:02d}-{Path(script).name}"
         step.add(Cmd("install", "-m", "700", script, TARGET + name),
-                 chroot("bash", name),
+                 ch("bash", name),
                  Cmd("rm", "-f", TARGET + name))
     return step
 

@@ -183,3 +183,41 @@ async def test_software_variants_are_exclusive():
         await pilot.pause()
         assert "brave-flatpak" in browsers.selected and "brave" not in browsers.selected
         assert "Flathub" in str(app.query_one("#sw-summary").render())
+
+
+async def test_full_wizard_void(tmp_path, monkeypatch):
+    """El mismo asistente con base Void: comandos de Void, sin systemd-boot ni snapshots."""
+    monkeypatch.setattr("isoinstall.screens.network.sysdata.online", lambda *a, **k: True)
+    monkeypatch.setattr("isoinstall.backend.runner.LOG_PATH", tmp_path / "log")
+    cfg = initial_config({"base": "void", "distro_name": "Mi Void", "distro_id": "mivoid"})
+    assert cfg.base == "void"
+    app = IsoInstallApp(cfg, demo_hardware(), load_catalog(base="void"), dry_run=True, project={})
+    async with app.run_test(size=SIZE) as pilot:
+        for _ in range(3):
+            await goto_next(pilot)
+        assert app.index == 3
+        snap = app.query("#snapshots")
+        assert not snap or not snap.first().display
+        app.query_one("#disk-device", Select).value = "/dev/sda"
+        await pilot.pause()
+        await goto_next(pilot)                   # → sistema
+        assert app.index == 4, app.cfg.disk
+        await goto_next(pilot)
+        await goto_next(pilot)
+        await goto_next(pilot)                   # → usuarios
+        app.query_one("#username", Input).value = "ana"
+        app.query_one("#pass1", Input).value = "x"
+        app.query_one("#pass2", Input).value = "x"
+        await goto_next(pilot)                   # → resumen
+        assert app.index == 8, app.index
+        app.query_one("#confirm", Checkbox).value = True
+        await goto_next(pilot)
+        assert isinstance(app.screen, InstallScreen)
+        await app.workers.wait_for_complete()
+        await pilot.pause()
+        text = "\n".join(app.screen.log_lines)
+        assert "xbps-install" in text and "xchroot /mnt" in text
+        assert "/etc/runit/runsvdir/default" in text
+        for arch_only in ("pacstrap", "arch-chroot", "systemctl", "mkinitcpio", "bootctl"):
+            assert arch_only not in text, arch_only
+        assert app.cfg.bootloader == "grub" and not app.cfg.disk.snapshots

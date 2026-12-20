@@ -36,7 +36,7 @@ def project_to_toml(p: Project) -> str:
     rel = lambda path: str(path.relative_to(p.root)) if path.is_relative_to(p.root) else str(path)  # noqa: E731
     parts = [
         "# Proyecto de isobuilder (guardado desde la aplicación).\n",
-        table("distro", {"name": p.name, "id": p.id, "version": p.version, "publisher": p.publisher,
+        table("distro", {"base": p.base, "name": p.name, "id": p.id, "version": p.version, "publisher": p.publisher,
                          **({"label": p.label} if p.label else {})}),
         table("live", {"desktop": p.live_desktop, "keymap": p.live_keymap, "xkb_layout": p.live_xkb_layout,
                        "packages": p.live_packages, "services": p.services_live},
@@ -85,6 +85,12 @@ def catalog_to_toml(catalog) -> str:
                 fields["group"] = it.group
             if it.hidden:
                 fields["hidden"] = True
+            if it.void_packages is not None:
+                fields["void_packages"] = it.void_packages
+            if it.void_services is not None:
+                fields["void_services"] = it.void_services
+            if it.void_flatpak:
+                fields["void_flatpak"] = it.void_flatpak
             if it.mime_defaults:
                 fields["mime_defaults"] = it.mime_defaults
             out.append("[[category.item]]\n" + "\n".join(f"{k} = {value(v)}" for k, v in fields.items()) + "\n")

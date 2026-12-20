@@ -19,12 +19,12 @@ from PySide6.QtWidgets import (QApplication, QCheckBox, QDialog, QDialogButtonBo
                                QMessageBox, QPlainTextEdit, QProgressBar, QScrollArea, QTreeWidget,
                                QTreeWidgetItem, QVBoxLayout, QWidget)
 
-from isoinstall.backend import sysdata
+from isoinstall.backend import distro, sysdata
 from isoinstall.backend.catalog import BUILTIN_FILE, Catalog, CatalogItem, Category, load_catalog
 from isoinstall.backend.desktop import load_profiles
 
 from ..core import hostinfo, localrepo, readiness
-from ..core.build import STEPS, BuildOptions, build
+from ..core.build import BuildOptions, build, steps_for
 from ..core.plasma import capture_plasma
 from ..core.project import ID_RE, PKG_RE, Project, make_id
 from ..core.runner import BuildError, Event, Runner
@@ -38,6 +38,8 @@ FRIENDLY_STEPS = {
     "Paquetes propios": "Preparar el instalador y tu escritorio",
     "Repo local": "Juntar todos los paquetes",
     "Perfil de archiso": "Preparar la configuración de la ISO",
+    "Herramientas de Void": "Descargar las herramientas de Void (xbps y void-mklive)",
+    "Entorno live": "Preparar la configuración de la ISO",
     "Construir la ISO": "Fabricar la ISO (lo que más tarda)",
     "Suma de comprobación": "Calcular su huella para poder verificarla",
 }
@@ -141,8 +143,17 @@ class ProjectPage(Page):
         self.timezone = combo([(z, z) for z in sysdata.timezones()], "Zona horaria: para que la hora salga bien.")
         self.desktop = combo([], "El escritorio que viene marcado en el instalador.\n"
                                  "«Tu Plasma» es el tuyo, copiado en el paso 3.")
+        self.base = combo([("Arch Linux", "arch"), ("Void Linux (glibc)", "void")],
+                          "La distribución en la que se basa la tuya.\n"
+                          "Arch: paquetes de Arch y de AUR, systemd.\n"
+                          "Void: paquetes de Void, runit y GRUB. Todavía sin tus programas (PKGBUILD)\n"
+                          "ni AUR; lo que no está en Void se ofrece desde Flathub.")
+        self.base.currentIndexChanged.connect(self._base_changed)
+        self.base_hint = label("", "Help")
         form.addRow(_field("Nombre"), self.name)
         form.addRow("", self.id_hint)
+        form.addRow(_field("Basada en"), self.base)
+        form.addRow("", self.base_hint)
         form.addRow(_field("Idioma"), self.locale)
         form.addRow(_field("Teclado"), self.xkb)
         form.addRow(_field("Zona horaria"), self.timezone)
@@ -182,9 +193,7 @@ class ProjectPage(Page):
         self.shell = combo([("bash (el de siempre)", "bash"), ("zsh", "zsh"), ("fish", "fish")],
                            "El intérprete de la terminal del usuario. Con Starship (en Programas)\n"
                            "se ve igual de bonito en cualquiera de los tres.")
-        self.kernel = combo([("linux (el normal)", "linux"), ("linux-lts (más conservador)", "linux-lts"),
-                             ("linux-zen (para escritorio y juegos)", "linux-zen")],
-                            "Qué núcleo Linux viene marcado.")
+        self.kernel = combo([], "Qué núcleo Linux viene marcado.")
         self.color = QLineEdit()
         self.color.setToolTip("Color principal del instalador, en formato #RRGGBB.")
         for text, w in [("Nombre interno", self.id), ("Versión", self.version), ("Autor", self.publisher),
@@ -207,6 +216,33 @@ class ProjectPage(Page):
     def _show_id(self) -> None:
         self.id_hint.setText(f"La ISO se llamará {self.id.text() or '…'}-<fecha>-x86_64.iso")
 
+    def _fill_for_base(self, base: str, desktop: str, kernel: str) -> None:
+        """Escritorios y núcleos que hay en esa base."""
+        p = self.project
+        for c in (self.desktop, self.kernel):
+            c.blockSignals(True)
+            c.clear()
+        if p is not None and p.plasma_capture:
+            self.desktop.addItem(f"Tu Plasma ({p.plasma_profile_name or p.name + ' Plasma'})",
+                                 f"{p.id}-plasma")
+        for pid, prof in load_profiles(base=base).items():
+            self.desktop.addItem(prof.name, pid)
+        for text, k in distro.kernels(base):
+            self.kernel.addItem(text, k)
+        set_combo(self.desktop, desktop)
+        set_combo(self.kernel, kernel)
+        for c in (self.desktop, self.kernel):
+            c.blockSignals(False)
+        self.base_hint.setText(
+            "Con Void no van tus programas (PKGBUILD) ni AUR: lo que no esté en Void se instala desde "
+            "Flathub. Solo GRUB y sin snapshots." if base == "void" else "")
+        self.base_hint.setVisible(base == "void")
+
+    def _base_changed(self) -> None:
+        if self.project is not None:
+            self._fill_for_base(combo_value(self.base) or "arch", combo_value(self.desktop) or "plasma",
+                                combo_value(self.kernel) or "linux")
+
     def _use_host(self) -> None:
         h = hostinfo.detect()
         for c, v in ((self.locale, h.locale), (self.timezone, h.timezone), (self.country, h.mirror_country)):
@@ -226,16 +262,12 @@ class ProjectPage(Page):
         set_combo(self.keymap, d.get("keymap", p.live_keymap))
         set_combo(self.timezone, d.get("timezone", "Europe/Madrid"))
         set_combo(self.country, d.get("mirror_country", ""))
-        self.desktop.clear()
-        if p.plasma_capture:
-            self.desktop.addItem(f"Tu Plasma ({p.plasma_profile_name or p.name + ' Plasma'})",
-                                 f"{p.id}-plasma")
-        for pid, prof in load_profiles().items():
-            self.desktop.addItem(prof.name, pid)
-        set_combo(self.desktop, d.get("desktop", "plasma").replace("{id}", p.id))
+        self.base.blockSignals(True)
+        set_combo(self.base, p.base)
+        self.base.blockSignals(False)
+        self._fill_for_base(p.base, d.get("desktop", "plasma").replace("{id}", p.id), d.get("kernel", "linux"))
         self.live_desktop.setChecked(p.live_desktop)
         set_combo(self.shell, d.get("shell", "bash"))
-        set_combo(self.kernel, d.get("kernel", "linux"))
         self.color.setText(p.installer_theme.get("primary", "#7aa2f7"))
 
     def store(self, p: Project) -> None:
@@ -246,13 +278,15 @@ class ProjectPage(Page):
         xkb, keymap = combo_value(self.xkb), combo_value(self.keymap)
         p.live_xkb_layout, p.live_keymap = xkb, keymap
         p.live_desktop = self.live_desktop.isChecked()
+        p.base = combo_value(self.base) or "arch"
         desktop = combo_value(self.desktop) or "plasma"
         if desktop == f"{old_id}-plasma":
             desktop = f"{p.id}-plasma"
         p.installer_defaults.update({
             "locale": combo_value(self.locale), "xkb_layout": xkb, "keymap": keymap,
             "timezone": combo_value(self.timezone), "mirror_country": combo_value(self.country),
-            "desktop": desktop, "shell": combo_value(self.shell), "kernel": combo_value(self.kernel)})
+            "desktop": desktop, "shell": combo_value(self.shell),
+            "kernel": combo_value(self.kernel) or "linux"})
         if self.color.text().strip():
             p.installer_theme["primary"] = self.color.text().strip()
 
@@ -393,7 +427,7 @@ class SoftwarePage(Page):
         self.body.addWidget(self.error)
         row = QHBoxLayout()
         self.choose_btn = button("Tus programas…", "Elige la carpeta donde tienes las recetas de tus\n"
-                                 "programas, una por subcarpeta (por ejemplo ~/github/pkgbuilds).",
+                                 "programas, una por subcarpeta (por ejemplo ~/github/zebus3d-packages).",
                                  slot=self._choose)
         row.addWidget(self.choose_btn)
         row.addWidget(button("Añadir un programa…", "Añade un programa a la categoría seleccionada.\n"
@@ -434,6 +468,9 @@ class SoftwarePage(Page):
         self.catalog = load_catalog(path if path and path.is_file() else BUILTIN_FILE)
         self.folder = p.own_folder
         self._set_own(p.own_folder_recipes(), p.own_pkgbuild_dirs(), p.own_not_default_dirs())
+        self.choose_btn.setEnabled(not p.is_void)
+        self.choose_btn.setToolTip("En las ISOs de Void todavía no se pueden meter tus programas."
+                                   if p.is_void else self.choose_btn.toolTip())
         self._fill()
 
     def _set_own(self, available: list[Path], chosen: list[Path], not_default: list[Path]) -> None:
@@ -470,7 +507,9 @@ class SoftwarePage(Page):
         self.tree.clear()
         name = self.project.name if self.project else ""
         title = f"Programas de {name}" if name else "Tus programas"
-        own_top = QTreeWidgetItem([title + (f"  (recetas de {self.folder})" if self.folder else "")])
+        void = bool(self.project and self.project.is_void)
+        own_top = QTreeWidgetItem([title + ("  (todavía no van en las ISOs de Void)" if void else
+                                            f"  (recetas de {self.folder})" if self.folder else "")])
         own_top.setData(self.NAME, Qt.UserRole, ("own-cat", ""))
         for key, (t, desc, iso, default) in self.own.items():
             child = self._row([t, "", "", desc, "Receta propia (PKGBUILD)"], "own", key, iso, default)
@@ -492,6 +531,10 @@ class SoftwarePage(Page):
             top.setData(self.NAME, Qt.UserRole, ("cat", cat.id))
             for it in cat.items:
                 source = " ".join(it.packages) + ("  (AUR)" if it.aur else "")
+                if void:
+                    source = (" ".join(it.void_packages) if it.void_packages else
+                              " ".join(f"Flathub: {r}" for r in it.void_flatpak) if it.void_flatpak else
+                              "" if it.flatpak else "No está en Void: no se ofrece")
                 if it.flatpak:
                     source = " ".join(f"Flathub: {r}" for r in it.flatpak)
                 child = self._row([it.name, "", "", it.description, source], "item", it.id,
@@ -806,7 +849,7 @@ class BuildPage(Page):
         self.steps.setFocusPolicy(Qt.NoFocus)
         self.steps.setSelectionMode(QListWidget.NoSelection)
         self.steps.setToolTip("Los pasos para crear la ISO y por cuál va.")
-        self.steps.setFixedHeight(len(STEPS) * 28 + 8)
+        self.steps.setFixedHeight(len(steps_for("arch")) * 28 + 8)
         self.activity = elide_label()
         self.elapsed = label("", "Help")
         pl.addWidget(self.progress)
@@ -872,6 +915,9 @@ class BuildPage(Page):
 
     def load(self, p: Project) -> None:
         super().load(p)
+        self.skip_aur.setVisible(not p.is_void)
+        if p.is_void:
+            self.skip_aur.setChecked(False)
         self.refresh_checks()
         self._show_last_iso()
 
@@ -966,10 +1012,11 @@ class BuildPage(Page):
         self.log.clear()
         self.result.setVisible(False)
         self.progress_box.setVisible(True)
-        self.progress.setRange(0, len(STEPS))
+        steps = steps_for(self.project.base)
+        self.progress.setRange(0, len(steps))
         self.progress.setValue(0)
         self.steps.clear()
-        for s in STEPS:
+        for s in steps:
             self.steps.addItem(QListWidgetItem("○  " + FRIENDLY_STEPS.get(s, s)))
         self.cancel_btn.setVisible(True)
         self.dry_btn.setEnabled(False)
@@ -1244,7 +1291,8 @@ class PackagesPage(Page):
                                "Sin esto, esas gráficas usarán el driver libre (más lento).")
         self.body.addWidget(self.nvidia)
 
-        self.body.addWidget(label("Paquetes extra de AUR", "Section"))
+        self.aur_title = label("Paquetes extra de AUR", "Section")
+        self.body.addWidget(self.aur_title)
         self.aur = ListEditor("nombre-del-paquete …", "Paquetes de AUR que se compilan y van dentro de la ISO.",
                               valid)
         self.aur.setMinimumHeight(160)
@@ -1252,6 +1300,8 @@ class PackagesPage(Page):
         self.body.addWidget(label("Herramientas extra solo para la ISO (no se instalan)", "Section"))
         self.live = ListEditor("htop …", "Programas disponibles al arrancar la ISO, por ejemplo\n"
                                "herramientas de rescate. No se instalan en el sistema.", valid)
+        self.live.setToolTip("Programas disponibles al arrancar la ISO, por ejemplo herramientas de\n"
+                             "rescate (con los nombres de paquete de la base). No se instalan en el sistema.")
         self.live.setMinimumHeight(140)
         self.body.addWidget(self.live)
         self.body.addStretch(1)
@@ -1261,6 +1311,8 @@ class PackagesPage(Page):
         self.aur.set_values(p.aur_packages)
         self.live.set_values(p.live_packages)
         self.nvidia.setChecked(p.nvidia_legacy)
+        for w in (self.nvidia, self.aur_title, self.aur):
+            w.setVisible(not p.is_void)       # en Void, ni AUR ni sus drivers NVIDIA (van del repo nonfree)
 
     def store(self, p: Project) -> None:
         p.aur_packages = self.aur.values()

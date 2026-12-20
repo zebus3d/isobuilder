@@ -110,11 +110,24 @@ def detect() -> Hardware:
     hw.gpus = _gpus(lspci)
     hw.pci = parse_lspci(lspci)
     hw.laptop = _is_laptop()
-    hw.virtual_machine = _run("systemd-detect-virt").strip()
+    hw.virtual_machine = _run("systemd-detect-virt").strip() or _dmi_virt()
     if hw.virtual_machine == "none":
         hw.virtual_machine = ""
     hw.disks = detect_disks()
     return hw
+
+
+# Sin systemd (Void) no hay systemd-detect-virt: se mira el fabricante que da la DMI, con los
+# mismos nombres que usa systemd-detect-virt.
+DMI_VIRT = {"qemu": "kvm", "innotek gmbh": "oracle", "vmware, inc.": "vmware"}
+
+
+def _dmi_virt() -> str:
+    try:
+        vendor = Path("/sys/class/dmi/id/sys_vendor").read_text().strip().lower()
+    except OSError:
+        return ""
+    return DMI_VIRT.get(vendor, "")
 
 
 def _cpu_vendor() -> str:
@@ -154,7 +167,9 @@ def _gpus(lspci_mm_n: str) -> list[str]:
 
 def _live_medium_disks() -> set[str]:
     """El USB/CD desde el que arranca la ISO no se ofrece como destino."""
-    out = _run("findmnt", "-n", "-o", "SOURCE", "/run/archiso/bootmnt").strip()
+    from .distro import live_medium_mount
+    mount = live_medium_mount()
+    out = _run("findmnt", "-n", "-o", "SOURCE", str(mount)).strip() if mount else ""
     if not out:
         return set()
     parent = _run("lsblk", "-n", "-o", "PKNAME", out).strip()
@@ -175,7 +190,7 @@ def parse_lsblk(data: str, exclude: set[str], sfdisk) -> list[Disk]:
     for dev in tree:
         if dev.get("type") != "disk" or dev.get("ro") or dev["path"] in exclude:
             continue
-        if dev["path"].startswith(("/dev/zram", "/dev/loop", "/dev/sr")):
+        if dev["path"].startswith(("/dev/zram", "/dev/loop", "/dev/sr", "/dev/fd")):
             continue
         disk = Disk(path=dev["path"], size=int(dev["size"]), model=(dev.get("model") or "").strip(),
                     removable=bool(dev.get("rm")))

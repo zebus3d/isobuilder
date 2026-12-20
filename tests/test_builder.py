@@ -144,6 +144,9 @@ def test_live_browser_follows_catalog(tmp_path):
     assert pkgs == ["brave-bin"] and desktop == "brave-browser.desktop"
     assert mimes["text/html"] == "brave-browser.desktop"
     assert live_browser(tmp_path / "no-existe.toml")[:2] == (["firefox"], "firefox.desktop")
+    # --skip-aur: Brave (AUR) no está compilado; el primero de los repos (Firefox)
+    pkgs, desktop, _ = live_browser(BUILTIN_FILE, allow_aur=False)
+    assert pkgs == ["firefox"] and desktop == "firefox.desktop"
 
 
 def test_without_live_desktop(project, releng, tmp_path):
@@ -468,12 +471,12 @@ def test_own_program_not_checked_by_default(project, releng, tmp_path):
 def test_remote_repo_goes_to_installer(project, releng, tmp_path):
     import shutil as sh
     from isobuilder.core.tomlwrite import save_project
-    key = Path.home() / "github/pkgbuilds/zebus3d.gpg"
+    key = Path.home() / "github/zebus3d-packages/zebus3d.gpg"
     if not key.is_file() or not sh.which("gpg"):
         pytest.skip("sin la clave del repo o sin gpg")
     sh.copy(key, project.root / "repo.gpg")
     project.own_remote_name, project.own_remote_key = "zebus3d", "repo.gpg"
-    project.own_remote_url = "https://github.com/zebus3d/pkgbuilds/releases/download/x86_64"
+    project.own_remote_url = "https://github.com/zebus3d/zebus3d-packages/releases/download/x86_64"
     save_project(project)
     project = load_project(project.path)
     assert project.own_remote_name == "zebus3d" and project.own_remote_key == "repo.gpg"

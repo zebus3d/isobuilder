@@ -90,61 +90,103 @@ def parse_lspci(lspci_mm_n: str) -> list[PciDevice]:
     return devices
 
 
+# Los mismos papeles con los nombres de cada base. Void (repos nonfree y multilib/nonfree): las
+# ramas de NVIDIA son nvidia (Turing y posteriores), nvidia580 y nvidia470, todas DKMS; los
+# paquetes de 32 bits acaban en -32bit; egl-wayland y el módulo DRM ya vienen dentro de nvidia.
+ROLE_PACKAGES = {
+    "arch": {
+        "firmware": ["linux-firmware", "sof-firmware", "alsa-firmware", "alsa-ucm-conf", "fwupd"],
+        "amd": ["mesa", "vulkan-radeon", "libva-mesa-driver"], "amd32": ["lib32-mesa", "lib32-vulkan-radeon"],
+        "intel": ["mesa", "vulkan-intel", "intel-media-driver"], "intel32": ["lib32-mesa", "lib32-vulkan-intel"],
+        "nvidia_extra": ["egl-wayland", "libva-nvidia-driver"],
+        "hybrid": ["nvidia-prime", "switcheroo-control"],
+        "generic": ["mesa"],
+        "broadcom": ["broadcom-wl-dkms"],
+        "laptop": ["power-profiles-daemon", "xf86-input-libinput", "iio-sensor-proxy", "brightnessctl"],
+    },
+    "void": {
+        "firmware": ["linux-firmware", "sof-firmware", "alsa-firmware", "alsa-ucm-conf", "fwupd"],
+        "amd": ["mesa-dri", "mesa-vulkan-radeon", "mesa-vaapi"],
+        "amd32": ["mesa-dri-32bit", "mesa-vulkan-radeon-32bit"],
+        "intel": ["mesa-dri", "mesa-vulkan-intel", "intel-media-driver"],
+        "intel32": ["mesa-dri-32bit", "mesa-vulkan-intel-32bit"],
+        "nvidia_extra": ["nvidia-vaapi-driver"],
+        "hybrid": ["switcheroo-control"],
+        "generic": ["mesa-dri"],
+        "broadcom": ["broadcom-wl-dkms"],
+        "laptop": ["power-profiles-daemon", "xf86-input-libinput", "iio-sensor-proxy", "brightnessctl"],
+    },
+}
+VOID_NVIDIA_BRANCH_PACKAGES = {
+    "open": {"pkgs": ["nvidia"], "lib32": ["nvidia-libs-32bit"]},
+    "580xx": {"pkgs": ["nvidia580"], "lib32": ["nvidia580-libs-32bit"]},
+    "470xx": {"pkgs": ["nvidia470"], "lib32": ["nvidia470-libs-32bit"]},
+    "nouveau": {"pkgs": ["mesa-dri", "mesa-nouveau-dri", "mesa-vulkan-nouveau"],
+                "lib32": ["mesa-dri-32bit", "mesa-nouveau-dri-32bit"]},
+}
+# Los de NVIDIA en Void compilan su módulo con DKMS: necesitan los headers del kernel.
+VOID_DKMS_PACKAGES = {"nvidia", "nvidia580", "nvidia470", "nvidia390", "broadcom-wl-dkms"}
+
+
 def choose_drivers(pci: list[PciDevice], cpu_vendor: str, laptop: bool, multilib: bool,
-                   nvidia_override: str = "auto", kernel: str = "linux") -> DriverPlan:
+                   nvidia_override: str = "auto", kernel: str = "linux", base: str = "arch") -> DriverPlan:
+    void = base == "void"
+    names = ROLE_PACKAGES["void" if void else "arch"]
     plan = DriverPlan()
     # Base de firmware y audio: cubre casi todo el Wi-Fi (Intel, Realtek, MediaTek, Atheros)
     # y el sonido de portátiles modernos (Intel SOF).
-    plan.add("linux-firmware", "sof-firmware", "alsa-firmware", "alsa-ucm-conf", "fwupd")
+    plan.add(*names["firmware"])
 
     display = [d for d in pci if d.is_display]
     vendors = {d.vendor for d in display}
 
     if "1002" in vendors:
-        plan.add("mesa", "vulkan-radeon", "libva-mesa-driver")
+        plan.add(*names["amd"])
         if multilib:
-            plan.add("lib32-mesa", "lib32-vulkan-radeon")
+            plan.add(*names["amd32"])
         plan.notes.append("Gráfica AMD: mesa + Vulkan (RADV)")
     if "8086" in vendors:
-        plan.add("mesa", "vulkan-intel", "intel-media-driver")
+        plan.add(*names["intel"])
         if multilib:
-            plan.add("lib32-mesa", "lib32-vulkan-intel")
+            plan.add(*names["intel32"])
         plan.notes.append("Gráfica Intel: mesa + Vulkan (ANV) + VA-API")
 
     nvidia = [d for d in display if d.vendor == NVIDIA_VENDOR]
     if nvidia:
         branch = nvidia_override if nvidia_override != "auto" else nvidia_branch_for(nvidia[0].device)
         plan.nvidia_branch = branch
-        info = NVIDIA_BRANCH_PACKAGES[branch]
+        info = (VOID_NVIDIA_BRANCH_PACKAGES if void else NVIDIA_BRANCH_PACKAGES)[branch]
         pkgs = info["pkgs"]
-        if branch == "open" and kernel in NVIDIA_OPEN_PREBUILT:
+        if not void and branch == "open" and kernel in NVIDIA_OPEN_PREBUILT:
             pkgs = [NVIDIA_OPEN_PREBUILT[kernel] if p == "nvidia-open-dkms" else p for p in pkgs]
         plan.add(*pkgs)
         if multilib:
             plan.add(*info["lib32"])
         if branch != "nouveau":
-            plan.remove_kms_hook = True          # que nouveau no se cargue en el initramfs
             plan.kernel_params += ["nvidia-drm.modeset=1",
                                    "nvidia.NVreg_PreserveVideoMemoryAllocations=1"]
-            plan.services += ["nvidia-suspend", "nvidia-hibernate", "nvidia-resume"]
-            plan.add("egl-wayland", "libva-nvidia-driver")
+            if not void:
+                plan.remove_kms_hook = True      # que nouveau no se cargue en el initramfs
+                # Los de suspender son unidades de systemd: en Void (runit) no existen.
+                plan.services += ["nvidia-suspend", "nvidia-hibernate", "nvidia-resume"]
+            plan.add(*names["nvidia_extra"])
         plan.notes.append(f"Gráfica NVIDIA (chip {nvidia[0].device}): driver {branch}")
         if vendors & {"8086", "1002"}:
-            plan.add("nvidia-prime", "switcheroo-control")
+            plan.add(*names["hybrid"])
             plan.services.append("switcheroo-control")
             plan.notes.append("Gráficos híbridos: prime-run y cambio de GPU desde el escritorio")
 
     if not display or vendors <= {"1af4", "1234", "15ad", "80ee", "1b36"}:
-        plan.add("mesa")
+        plan.add(*names["generic"])
 
     for d in pci:
         if d.vendor == "14e4" and d.device in BROADCOM_WL_IDS:
-            plan.add("broadcom-wl-dkms")
+            plan.add(*names["broadcom"])
             plan.notes.append(f"Wi-Fi Broadcom {d.device}: driver privativo wl")
             break
 
     if laptop:
-        plan.add("power-profiles-daemon", "xf86-input-libinput", "iio-sensor-proxy", "brightnessctl")
+        plan.add(*names["laptop"])
         plan.services.append("power-profiles-daemon")
         if cpu_vendor == "intel":
             plan.add("thermald")

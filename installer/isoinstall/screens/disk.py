@@ -7,6 +7,7 @@ from rich.table import Table
 from rich.text import Text
 from textual.widgets import Collapsible, Input, RadioButton, RadioSet, Select, Static, Switch
 
+from ..backend import distro
 from ..backend import partedit as pe
 from ..backend.config import PartitionAssignment
 from ..backend.hardware import GIB, human_size
@@ -152,6 +153,10 @@ class DiskStep(StepPanel):
             or mode != "manual" and self.query_one("#fs", Select).value == "btrfs"
         snap = self.query_one("#snapshots", Switch)
         snap.disabled = not is_btrfs
+        # Void (v1): sin snapper; el interruptor ni se enseña.
+        has_snap = distro.has_snapshots(self.state.cfg.base)
+        snap.display = has_snap
+        snap.parent.display = has_snap
         self._update_info()
 
     def _update_info(self) -> None:
@@ -214,7 +219,8 @@ class DiskStep(StepPanel):
         else:
             d.partitions, d.wipe, d.delete, d.create = [], [], [], []
         root_fs = cfg.root_filesystem()
-        d.snapshots = self.query_one("#snapshots", Switch).value and root_fs == "btrfs"
+        d.snapshots = (self.query_one("#snapshots", Switch).value and root_fs == "btrfs"
+                       and distro.has_snapshots(cfg.base))
         if d.snapshots and cfg.bootloader == "systemd-boot":
             cfg.bootloader = "grub"
         errors = []

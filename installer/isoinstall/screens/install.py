@@ -19,6 +19,7 @@ from textual.widgets import Button, Footer, OptionList, ProgressBar, RichLog, St
 from textual.widgets.option_list import Option
 
 from ..keys import hotkey, underline_initial
+from ..backend import distro
 from ..backend.plan import Plan
 from ..backend.runner import Event, Executor, StepFailed, copy_log_to_target
 
@@ -31,6 +32,11 @@ TIPS = [
     "Los programas los podrás cambiar después desde Discover o con pacman.",
     "Con btrfs y snapshots, si una actualización sale mal puedes volver atrás desde el menú "
     "de arranque.",
+]
+TIPS_VOID = [
+    TIPS[0], TIPS[1],
+    "Los programas los podrás cambiar después con xbps-install y xbps-remove (o desde Discover).",
+    "Void no usa systemd: los servicios se gestionan con runit (sv status, sv restart…).",
 ]
 
 
@@ -146,8 +152,9 @@ class InstallScreen(Screen):
                 running, self._step_prompt(running))
 
     def _next_tip(self) -> None:
-        self.tip = (self.tip + 1) % len(TIPS)
-        self.query_one("#install-tip", Static).update(f"[i]{TIPS[self.tip]}[/i]")
+        tips = TIPS_VOID if getattr(getattr(self.app, "cfg", None), "base", "") == "void" else TIPS
+        self.tip = (self.tip + 1) % len(tips)
+        self.query_one("#install-tip", Static).update(f"[i]{tips[self.tip]}[/i]")
 
     @work(thread=True, exclusive=True)
     def run_install(self) -> None:
@@ -246,9 +253,9 @@ class InstallScreen(Screen):
             case "toggle-log":
                 self.action_toggle_log()
             case "reboot":
-                subprocess.run(["systemctl", "reboot"])
+                subprocess.run(distro.power_command("reboot"))
             case "poweroff":
-                subprocess.run(["systemctl", "poweroff"])
+                subprocess.run(distro.power_command("poweroff"))
             case "shell":
                 with self.app.suspend():
                     print("Escribe 'exit' para volver al instalador. El sistema instalado está en /mnt.")

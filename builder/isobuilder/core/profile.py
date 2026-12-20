@@ -49,7 +49,8 @@ LIVE_USER, LIVE_UID = "live", 1000
 
 def generate_profile(project: Project, repo_dir: Path, releng: Path = RELENG,
                      catalog_src: Path | None = None, plasma_profile: bool = False,
-                     own_programs: list | None = None, fast_compression: bool = False) -> Path:
+                     own_programs: list | None = None, fast_compression: bool = False,
+                     skip_aur: bool = False) -> Path:
     profile = project.work_dir / "profile"
     if profile.exists():
         shutil.rmtree(profile)
@@ -60,7 +61,7 @@ def generate_profile(project: Project, repo_dir: Path, releng: Path = RELENG,
     _boot_menus(profile, project.name)
     if desktop:
         _desktop_boot_entries(profile, project.name)
-    browser_pkgs, browser_desktop, browser_mimes = live_browser(catalog_src)
+    browser_pkgs, browser_desktop, browser_mimes = live_browser(catalog_src, allow_aur=not skip_aur)
     extra = (LIVE_DESKTOP_PACKAGES + browser_pkgs
              + ([f"{project.id}-plasma-config"] if plasma_profile else []) if desktop else [])
     _packages(profile / "packages.x86_64", project, extra)
@@ -212,16 +213,18 @@ def _pacman_conf(profile: Path, p: Project, repo_dir: Path) -> None:
     live.write_text(base + repo_section(p.id, f"file:///opt/{p.id}/repo"))
 
 
-def live_browser(catalog_src: Path | None) -> tuple[list[str], str, dict[str, str]]:
+def live_browser(catalog_src: Path | None, allow_aur: bool = True) -> tuple[list[str], str, dict[str, str]]:
     """El navegador del escritorio live: el del catálogo que se marca de serie y abre http
-    (en ThunderOS, Brave), por coherencia con lo que se instala; si no hay, Firefox."""
+    (en ThunderOS, Brave), por coherencia con lo que se instala; si no hay, Firefox. Con
+    --skip-aur no se compila nada de AUR: entonces, el primero que venga de los repos."""
     items = []
     if catalog_src and catalog_src.is_file():
         try:
             items = parse_catalog(tomllib.loads(catalog_src.read_text())).items()
         except (OSError, ValueError):
             items = []
-    browsers = [i for i in items if HTTP_MIME in i.mime_defaults]
+    browsers = [i for i in items if HTTP_MIME in i.mime_defaults and i.packages
+                and (allow_aur or not i.aur)]
     pick = next((i for i in browsers if i.default), browsers[0] if browsers else None)
     if pick is None:
         pkgs, desktop = FALLBACK_BROWSER
@@ -348,16 +351,18 @@ def _installer_data(air: Path, p: Project, catalog_src: Path | None, plasma_prof
     defaults = dict(p.installer_defaults)
     if not plasma_profile and defaults.get("desktop") == f"{p.id}-plasma":
         defaults["desktop"] = "plasma"
-    project_json = {"distro_name": p.name, "distro_id": p.id, "local_repo": f"/opt/{p.id}/repo",
+    project_json = {"base": p.base, "distro_name": p.name, "distro_id": p.id,
+                    "local_repo": f"/opt/{p.id}/repo",
                     "defaults": defaults, "theme": p.installer_theme}
-    if p.own_remote_url:
+    if p.own_remote_url and not p.is_void:
         key = p.own_remote_key_path().read_text()
         project_json["remote_repo"] = {"name": p.own_remote_name, "url": p.own_remote_url,
                                        "key": key, "fingerprint": key_fingerprint(key)}
     (etc / "project.json").write_text(json.dumps(project_json, indent=2, ensure_ascii=False))
     if catalog_src and catalog_src.is_file():
         # A la ISO solo va lo que se ofrece: lo apagado en el builder se queda fuera.
-        offered = catalog_to_toml(load_catalog(catalog_src).offered())
+        # En Void, con sus paquetes: lo que no existe allí se queda fuera (ver Catalog.for_base).
+        offered = catalog_to_toml(load_catalog(catalog_src).offered().for_base(p.base))
         (etc / "catalog.toml").write_text(own_category(offered, own_programs, p.name))
     # El prompt de la distro: starship.toml junto a distro.toml. Sin él, el instalador usa el suyo.
     if (p.root / "starship.toml").is_file():

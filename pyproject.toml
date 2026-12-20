@@ -24,7 +24,7 @@ isobuilder-gui = "isobuilder.gui.main:main"
 where = ["builder", "installer"]
 
 [tool.setuptools.package-data]
-isoinstall = ["*.tcss", "*.toml", "profiles/*.toml", "i18n/*.toml"]
+isoinstall = ["*.tcss", "*.toml", "profiles/*.toml", "profiles/void/*.toml", "i18n/*.toml"]
 isobuilder = ["templates/**/*", "templates/**/.*", "gui/assets/*.svg"]
 
 [tool.pytest.ini_options]

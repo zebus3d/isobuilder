@@ -1,7 +1,7 @@
 """Perfiles de escritorio: TOML con paquetes, gestor de sesión y servicios.
 
 Se leen de dos sitios, y el segundo gana:
-  1. los que trae el instalador (isoinstall/profiles/*.toml);
+  1. los que trae el instalador: isoinstall/profiles/*.toml (Arch) o isoinstall/profiles/void/*.toml;
   2. los que añade cada ISO (/etc/isoinstall/profiles/*.toml), p. ej. "Mi Plasma".
 
 Un perfil puede heredar de otro con `extends = "plasma"`: suma paquetes y servicios.
@@ -30,9 +30,13 @@ class DesktopProfile:
     look_and_feel: str = ""
 
 
-def load_profiles(dirs: list[Path] | None = None) -> dict[str, DesktopProfile]:
+def builtin_dir(base: str = "arch") -> Path:
+    return BUILTIN_DIR / "void" if base == "void" else BUILTIN_DIR
+
+
+def load_profiles(dirs: list[Path] | None = None, base: str = "arch") -> dict[str, DesktopProfile]:
     raw: dict[str, dict] = {}
-    for d in dirs if dirs is not None else [BUILTIN_DIR, ISO_DIR]:
+    for d in dirs if dirs is not None else [builtin_dir(base), ISO_DIR]:
         if not d.is_dir():
             continue
         for f in sorted(d.glob("*.toml")):

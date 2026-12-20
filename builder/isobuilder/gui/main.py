@@ -19,7 +19,7 @@ from ..core.project import ProjectError, load_project, make_id
 from ..core.tomlwrite import save_project
 from . import qss
 from .pages import BuildPage, PackagesPage, PlasmaPage, ProjectPage, SoftwarePage, TestPage
-from .widgets import HelpCard, big_button, button, label
+from .widgets import HelpCard, big_button, button, combo, combo_value, label
 
 NAV_TIPS = {
     "Tu distro": "Nombre, idioma, teclado y zona horaria.",
@@ -50,7 +50,7 @@ class WelcomePage(QWidget):
         lay.addWidget(label("Crea tu propia distro de Linux", "BigTitle"))
         lay.addWidget(label("isobuilder te guía paso a paso para crear una ISO: el archivo que se graba "
                             "en un USB para instalar tu sistema en cualquier ordenador. Se basa en Arch "
-                            "Linux y lleva su propio instalador. Tu ordenador no se toca: todo se prueba "
+                            "Linux o en Void Linux y lleva su propio instalador. Tu ordenador no se toca: todo se prueba "
                             "en una máquina virtual.", "Lead"))
         steps = QHBoxLayout()
         for n, title, text in (("1", "Personalízala", "Nombre, idioma, programas y tu escritorio."),
@@ -66,6 +66,14 @@ class WelcomePage(QWidget):
         self.name.textChanged.connect(self._update)
         self.name.returnPressed.connect(self._create)
         lay.addWidget(self.name)
+        base_row = QHBoxLayout()
+        base_row.addWidget(label("Basada en", "FieldLabel", wrap=False))
+        self.base = combo([("Arch Linux", "arch"), ("Void Linux (glibc)", "void")],
+                          "La distribución en la que se basa la tuya. Si dudas, Arch: es la que\n"
+                          "admite todo (AUR y tus propios programas). Lo podrás cambiar en el paso 1.")
+        base_row.addWidget(self.base)
+        base_row.addStretch(1)
+        lay.addLayout(base_row)
         where = QHBoxLayout()
         self.where = label("", "Help")
         where.addWidget(self.where, 1)
@@ -113,7 +121,8 @@ class WelcomePage(QWidget):
         if not name:
             return
         try:
-            toml = create_project(self._target(), name, hostinfo.HostLocale())
+            toml = create_project(self._target(), name, hostinfo.HostLocale(),
+                                  base=combo_value(self.base) or "arch")
         except ProjectError as exc:
             QMessageBox.warning(self, "No se pudo crear", str(exc))
             return
@@ -381,7 +390,7 @@ class MainWindow(QMainWindow):
             project = load_project(toml)
         except ProjectError:
             return
-        if project.own_folder:
+        if project.own_folder or project.is_void:      # en Void todavía no van tus programas
             return
         project.own_folder = folder
         project.own_pkgbuilds = [f"{folder}/{d.name}" for d in project.own_folder_recipes()

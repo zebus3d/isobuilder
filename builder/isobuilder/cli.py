@@ -1,6 +1,6 @@
-"""isobuilder: crea ISOs de Arch Linux con instalador propio.
+"""isobuilder: crea ISOs de Arch Linux o de Void Linux con instalador propio.
 
-  isobuilder new DIR                  crea un proyecto de ejemplo
+  isobuilder new DIR [--base void]    crea un proyecto de ejemplo (Arch, o Void)
   isobuilder capture-plasma PROYECTO  copia tu Plasma (para el perfil «Mi Plasma»)
   isobuilder build PROYECTO           genera la ISO
   isobuilder test-vm ISO              arranca la ISO en QEMU (UEFI; --bios para BIOS)
@@ -41,7 +41,7 @@ def cmd_new(args) -> int:
     dest = Path(args.dir).expanduser().resolve()
     try:
         toml = create_project(dest, args.name or dest.name,
-                              hostinfo.detect(), make_id(dest.name))
+                              hostinfo.detect(), make_id(dest.name), base=args.base)
     except ProjectError as exc:
         print(f"{RED}{exc}{RESET}")
         return 1
@@ -74,8 +74,8 @@ def cmd_build(args) -> int:
     return 0
 
 
-def cmd_check(_args) -> int:
-    problems = check_environment()
+def cmd_check(args) -> int:
+    problems = check_environment(args.base)
     for p in problems:
         print(f"{RED}✘{RESET} {p}")
     if not problems:
@@ -122,6 +122,8 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser("new", help="crear un proyecto de ejemplo")
     p.add_argument("dir")
     p.add_argument("--name", help="nombre visible de la distro")
+    p.add_argument("--base", choices=("arch", "void"), default="arch",
+                   help="de qué distro sale la ISO (por defecto, Arch)")
     p.set_defaults(func=cmd_new)
 
     p = sub.add_parser("capture-plasma", help="copiar tu configuración de Plasma al proyecto")
@@ -149,7 +151,9 @@ def main(argv: list[str] | None = None) -> int:
                                   "(por defecto, el id de la distro, sacado del nombre de la ISO)")
     p.set_defaults(func=cmd_test_vm)
 
-    sub.add_parser("check", help="comprobar herramientas").set_defaults(func=cmd_check)
+    p = sub.add_parser("check", help="comprobar herramientas")
+    p.add_argument("--base", choices=("arch", "void"), default="arch")
+    p.set_defaults(func=cmd_check)
 
     args = ap.parse_args(argv)
     try:

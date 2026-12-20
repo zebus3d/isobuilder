@@ -1,13 +1,13 @@
 from __future__ import annotations
 
 import re
-import subprocess
 
 from textual.app import ComposeResult
 from textual.containers import Horizontal
 from textual.widgets import Button, Collapsible, Input, SelectionList, Static
 from textual.widgets.selection_list import Selection
 
+from ..backend import distro
 from .base import StepPanel, field_label
 
 PKG_NAME = re.compile(r"^[a-z0-9@._+-]+$")
@@ -99,16 +99,8 @@ class SoftwareStep(StepPanel):
         bad = [p for p in extra if not PKG_NAME.match(p)]
         if bad:
             return [f"Nombre de paquete no válido: {', '.join(bad)}"]
-        missing = [p for p in extra if not _package_exists(p)]
+        missing = [p for p in extra if not distro.package_exists(cfg.base, p)]
         if missing:
             return [f"No existen en los repositorios: {', '.join(missing)}"]
         cfg.extra_packages = extra
         return []
-
-
-def _package_exists(name: str) -> bool:
-    try:
-        r = subprocess.run(["pacman", "-Si", name], capture_output=True, timeout=10)
-    except (OSError, subprocess.TimeoutExpired):
-        return True  # sin pacman (p. ej. probando fuera de Arch): no bloquear
-    return r.returncode == 0

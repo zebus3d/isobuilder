@@ -57,7 +57,17 @@ def aur_wanted(project: Project) -> list[str]:
     return list(dict.fromkeys(names))
 
 
-def check_environment() -> list[str]:
+def steps_for(base: str) -> list[str]:
+    if base == "void":
+        from .void.build import STEPS as VOID_STEPS
+        return VOID_STEPS
+    return STEPS
+
+
+def check_environment(base: str = "arch") -> list[str]:
+    if base == "void":
+        from .void.build import check_environment as void_check
+        return void_check()
     problems = [f"Falta {tool} (instala el paquete «{pkg}»)"
                 for tool, pkg in REQUIRED_TOOLS.items() if shutil.which(tool) is None]
     if not RELENG.is_dir():
@@ -72,6 +82,9 @@ def build(project: Project, on_event: Callable | None = None, opts: BuildOptions
     if log.exists():
         log.unlink()
     r = runner or Runner(on_event, dry_run=opts.dry_run, log_path=log)
+    if project.is_void:
+        from .void.build import build as build_void
+        return build_void(project, r, opts, helper_cmd(), isoinstall_version, sha256)
     steps = STEPS
     total = len(steps)
 
@@ -140,7 +153,7 @@ def build(project: Project, on_event: Callable | None = None, opts: BuildOptions
     if RELENG.is_dir():
         profile = generate_profile(project, repo_dir, catalog_src=project.catalog_path() or DEFAULT_CATALOG,
                                    plasma_profile=plasma_profile, own_programs=own_programs,
-                                   fast_compression=opts.fast_compression)
+                                   fast_compression=opts.fast_compression, skip_aur=opts.skip_aur)
         r.emit("line", f"Perfil generado en {profile}")
     else:
         r.emit("line", "aviso: sin archiso no se puede generar el perfil")

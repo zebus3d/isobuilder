@@ -13,6 +13,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 ID_RE = re.compile(r"^[a-z][a-z0-9-]{1,30}$")
+BASES = ("arch", "void")    # de qué distro sale la ISO (ver isoinstall/backend/distro.py)
 PKG_RE = re.compile(r"^[a-z0-9@._+-]+$")
 
 
@@ -33,6 +34,7 @@ def make_id(name: str) -> str:
 @dataclass
 class Project:
     path: Path                              # el .toml
+    base: str = "arch"                      # "arch" (archiso) o "void" (void-mklive, glibc)
     name: str = "Mi Distro"
     id: str = "midistro"
     version: str = ""                       # vacío = fecha de hoy (AAAA.MM.DD)
@@ -59,9 +61,9 @@ class Project:
     catalog_file: str = ""                  # relativo al proyecto; vacío = el de ejemplo
     post_install_scripts: list[str] = field(default_factory=list)
     own_pkgbuilds: list[str] = field(default_factory=list)   # recetas propias elegidas para la ISO
-    own_folder: str = ""                    # carpeta con todas tus recetas (p. ej. ~/github/pkgbuilds)
+    own_folder: str = ""                    # carpeta con todas tus recetas (p. ej. ~/github/zebus3d-packages)
     own_not_default: list[str] = field(default_factory=list)  # van en la ISO pero salen desmarcadas
-    # Repo de pacman por internet con tus programas (p. ej. la release de ~/github/pkgbuilds): el
+    # Repo de pacman por internet con tus programas (p. ej. la release de ~/github/zebus3d-packages): el
     # sistema instalado lo usa para actualizarlos con pacman -Syu. Vacío = solo los de la ISO.
     own_remote_name: str = ""               # nombre del repo en pacman.conf (el de su .db)
     own_remote_url: str = ""                # https://… donde están el .db y los paquetes
@@ -69,6 +71,23 @@ class Project:
     services_live: list[str] = field(default_factory=list)
 
     # --- rutas derivadas -----------------------------------------------------------------------
+
+    @property
+    def is_void(self) -> bool:
+        return self.base == "void"
+
+    def ignored_for_base(self) -> list[str]:
+        """Lo del proyecto que esta base no usa (en Void: AUR y los programas propios)."""
+        if not self.is_void:
+            return []
+        out = []
+        if self.aur_packages:
+            out.append("[aur] packages (AUR solo existe en Arch)")
+        if self.own_pkgbuilds:
+            out.append("[own] pkgbuilds (en Void todavía no se compilan tus programas)")
+        if self.own_remote_url:
+            out.append("[own] remote_* (repo de pacman)")
+        return out
 
     @property
     def root(self) -> Path:
@@ -121,6 +140,8 @@ class Project:
 
     def validate(self) -> list[str]:
         errors = []
+        if self.base not in BASES:
+            errors.append(f"distro.base: «{self.base}» no vale; usa {' o '.join(BASES)}.")
         if not ID_RE.match(self.id):
             errors.append("distro.id: minúsculas, números y guiones; empieza por letra (2-31).")
         if not self.name.strip():
@@ -167,6 +188,7 @@ def load_project(path: str | Path) -> Project:
     aur, plasma = data.get("aur", {}), data.get("plasma", {})
     p = Project(
         path=path,
+        base=str(d.get("base", "arch")),
         name=d.get("name", "Mi Distro"),
         id=d.get("id", "midistro"),
         version=str(d.get("version", "")),
@@ -201,6 +223,7 @@ def load_project(path: str | Path) -> Project:
 TEMPLATE = '''# Proyecto de isobuilder. Genera la ISO con:  isobuilder build {file}
 
 [distro]
+base = "{base}"               # arch (archiso) o void (void-mklive, glibc)
 name = "{name}"
 id = "{id}"                 # minúsculas: nombre de la ISO, del repo local y de los paquetes propios
 version = ""                # vacío = fecha del día

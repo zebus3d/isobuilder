@@ -24,14 +24,15 @@ def default_folder(name: str) -> Path:
 
 
 def create_project(dest: Path, name: str, host: hostinfo.HostLocale | None = None,
-                   distro_id: str = "") -> Path:
+                   distro_id: str = "", base: str = "arch") -> Path:
     """Crea el proyecto en `dest` (vacía o inexistente) y devuelve la ruta de distro.toml."""
     dest = Path(dest).expanduser().resolve()
     if dest.exists() and any(dest.iterdir()):
         raise ProjectError(f"La carpeta {dest} ya tiene cosas dentro. Elige una vacía.")
     dest.mkdir(parents=True, exist_ok=True)
     toml = dest / "distro.toml"
-    toml.write_text(TEMPLATE.format(file=toml.name, name=name.replace('"', ""), id=distro_id or make_id(name)))
+    toml.write_text(TEMPLATE.format(file=toml.name, name=name.replace('"', ""), id=distro_id or make_id(name),
+                                    base=base))
     shutil.copy2(BUILTIN_FILE, dest / "catalog.toml")
     (dest / ".gitignore").write_text("work/\nout/\n")
     if host is not None:

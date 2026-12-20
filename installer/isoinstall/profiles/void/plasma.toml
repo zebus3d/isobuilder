@@ -1,0 +1,15 @@
+name = "KDE Plasma"
+description = "Plasma con lo básico, en Wayland."
+order = 10
+display_manager = "sddm"
+# kde-plasma: el escritorio completo de Void (plasma-desktop, kwin, Preferencias, Discover…).
+# En Void no hay systemd: dbus va como servicio y elogind se activa por D-Bus (ver plan_void.py).
+packages = [
+  "kde-plasma", "sddm", "konsole", "dolphin", "ark", "ffmpegthumbs", "kdegraphics-thumbnailers",
+  "kio-extras", "xdg-desktop-portal-kde", "xdg-user-dirs", "pipewire", "wireplumber",
+  "alsa-pipewire", "libspa-bluetooth", "noto-fonts-ttf", "noto-fonts-emoji", "noto-fonts-cjk",
+  "bluez", "dbus", "elogind", "polkit", "udisks2", "upower",
+]
+services = ["bluetoothd"]
+# Tema oscuro de serie. Plasma lo aplica a cada usuario al entrar, salvo lo que él haya cambiado.
+look_and_feel = "org.kde.breezedark.desktop"

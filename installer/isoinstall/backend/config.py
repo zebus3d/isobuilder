@@ -14,7 +14,7 @@ from typing import Literal
 DiskMode = Literal["auto", "alongside", "manual"]
 Filesystem = Literal["ext4", "btrfs", "xfs"]
 Bootloader = Literal["grub", "systemd-boot"]
-Kernel = Literal["linux", "linux-lts", "linux-zen"]
+Kernel = Literal["linux", "linux-lts", "linux-zen", "linux-mainline"]
 Shell = Literal["bash", "zsh", "fish"]
 
 
@@ -116,6 +116,7 @@ class InstallConfig:
     lock_root: bool = True          # sin contraseña de root: la cuenta queda bloqueada
 
     # De la ISO (los rellena el builder en /etc/isoinstall/project.json)
+    base: str = "arch"              # de qué distro sale la ISO: "arch" o "void" (ver distro.py)
     distro_name: str = "Arch Linux"
     distro_id: str = "arch"
     local_repo: str = ""            # ruta al repo local dentro de la ISO, si existe
@@ -172,6 +173,11 @@ class InstallConfig:
                 errors.append(f"Puntos de montaje repetidos: {', '.join(sorted(dup))}.")
         if d.snapshots and self.root_filesystem() != "btrfs":
             errors.append("Las snapshots necesitan btrfs en la raíz.")
+        if self.base == "void":
+            if self.bootloader != "grub":
+                errors.append("En Void solo se puede usar GRUB.")
+            if d.snapshots:
+                errors.append("Las snapshots todavía no están disponibles en Void.")
         if self.bootloader == "systemd-boot" and not uefi:
             errors.append("systemd-boot solo funciona con UEFI.")
         if self.bootloader == "systemd-boot" and d.snapshots:

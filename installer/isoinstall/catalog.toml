@@ -29,6 +29,7 @@ id = "firefox"
 name = "Firefox"
 description = "Navegador web de Mozilla"
 packages = ["firefox"]
+void_packages = ["firefox"]
 group = "firefox"
 mime_defaults = { "x-scheme-handler/http" = "firefox.desktop", "x-scheme-handler/https" = "firefox.desktop", "text/html" = "firefox.desktop", "application/xhtml+xml" = "firefox.desktop" }
 
@@ -46,6 +47,7 @@ id = "vivaldi"
 name = "Vivaldi"
 description = "Navegador muy configurable, con correo y calendario"
 packages = ["vivaldi"]
+void_packages = ["vivaldi"]
 group = "vivaldi"
 mime_defaults = { "x-scheme-handler/http" = "vivaldi-stable.desktop", "x-scheme-handler/https" = "vivaldi-stable.desktop", "text/html" = "vivaldi-stable.desktop", "application/xhtml+xml" = "vivaldi-stable.desktop" }
 
@@ -63,6 +65,7 @@ id = "chromium"
 name = "Chromium"
 description = "Navegador de código abierto en el que se basa Chrome"
 packages = ["chromium"]
+void_packages = ["chromium"]
 group = "chromium"
 mime_defaults = { "x-scheme-handler/http" = "chromium.desktop", "x-scheme-handler/https" = "chromium.desktop", "text/html" = "chromium.desktop", "application/xhtml+xml" = "chromium.desktop" }
 
@@ -92,6 +95,7 @@ id = "discord"
 name = "Discord"
 description = "Chat de voz y texto para comunidades"
 packages = ["discord"]
+void_flatpak = ["com.discordapp.Discord"]
 default = true
 
 [[category.item]]
@@ -99,6 +103,7 @@ id = "telegram"
 name = "Telegram"
 description = "Mensajería"
 packages = ["telegram-desktop"]
+void_packages = ["telegram-desktop"]
 default = true
 
 [[category.item]]
@@ -106,6 +111,7 @@ id = "qbittorrent"
 name = "qBittorrent"
 description = "Cliente BitTorrent"
 packages = ["qbittorrent"]
+void_packages = ["qbittorrent"]
 default = true
 
 [[category.item]]
@@ -113,6 +119,7 @@ id = "thunderbird"
 name = "Thunderbird"
 description = "Correo y calendario"
 packages = ["thunderbird"]
+void_packages = ["thunderbird"]
 
 [[category]]
 id = "utilities"
@@ -123,6 +130,7 @@ id = "keepassxc"
 name = "KeePassXC"
 description = "Gestor de contraseñas (guardadas en tu ordenador, cifradas)"
 packages = ["keepassxc"]
+void_packages = ["keepassxc"]
 default = true
 
 [[category.item]]
@@ -130,6 +138,7 @@ id = "fastfetch"
 name = "Fastfetch"
 description = "Muestra la información del sistema en la terminal"
 packages = ["fastfetch"]
+void_packages = ["fastfetch"]
 default = true
 
 [[category.item]]
@@ -137,6 +146,7 @@ id = "kate"
 name = "Kate"
 description = "Editor de texto avanzado de KDE"
 packages = ["kate"]
+void_packages = ["kate"]
 default = true
 
 [[category.item]]
@@ -144,12 +154,14 @@ id = "gwenview"
 name = "Gwenview"
 description = "Visor de imágenes"
 packages = ["gwenview"]
+void_packages = ["gwenview"]
 
 [[category.item]]
 id = "kcalc"
 name = "KCalc"
 description = "Calculadora"
 packages = ["kcalc"]
+void_packages = ["kcalc"]
 default = true
 
 [[category.item]]
@@ -157,6 +169,7 @@ id = "gparted"
 name = "GParted"
 description = "Crear, borrar y redimensionar particiones del disco"
 packages = ["gparted", "xorg-xhost"]
+void_packages = ["gparted", "xhost"]
 default = true
 
 [[category.item]]
@@ -164,6 +177,7 @@ id = "partitionmanager"
 name = "Gestor de particiones"
 description = "Ver y cambiar las particiones del disco"
 packages = ["partitionmanager"]
+void_packages = ["partitionmanager"]
 
 [[category]]
 id = "terminal"
@@ -174,6 +188,7 @@ id = "starship"
 name = "Starship"
 description = "Prompt de la terminal bonito y con información (rama de git, errores…)"
 packages = ["starship"]
+void_packages = ["starship"]
 default = true
 
 [[category.item]]
@@ -181,6 +196,7 @@ id = "git"
 name = "Git"
 description = "Control de versiones"
 packages = ["git"]
+void_packages = ["git"]
 default = true
 
 [[category.item]]
@@ -188,12 +204,14 @@ id = "meld"
 name = "Meld"
 description = "Comparar y fusionar archivos y carpetas (también diferencias de git)"
 packages = ["meld"]
+void_packages = ["meld"]
 
 [[category.item]]
 id = "neovim"
 name = "Neovim"
 description = "Editor de texto para la terminal"
 packages = ["neovim"]
+void_packages = ["neovim"]
 default = true
 
 [[category.item]]
@@ -201,6 +219,7 @@ id = "nettools"
 name = "curl"
 description = "Descargar archivos desde la terminal"
 packages = ["curl"]
+void_packages = ["curl"]
 default = true
 
 [[category.item]]
@@ -208,12 +227,14 @@ id = "wget"
 name = "wget"
 description = "Otra forma de descargar archivos desde la terminal (la usan muchos tutoriales)"
 packages = ["wget"]
+void_packages = ["wget"]
 
 [[category.item]]
 id = "nmap"
 name = "Nmap"
 description = "Explorar la red y ver qué puertos tiene abiertos cada equipo"
 packages = ["nmap"]
+void_packages = ["nmap"]
 default = true
 
 [[category.item]]
@@ -221,6 +242,7 @@ id = "github-cli"
 name = "GitHub CLI"
 description = "Usar GitHub desde la terminal"
 packages = ["github-cli"]
+void_packages = ["github-cli"]
 default = true
 
 [[category.item]]
@@ -228,18 +250,21 @@ id = "python"
 name = "Python"
 description = "Python con pip y entornos virtuales"
 packages = ["python", "python-pip", "python-virtualenv"]
+void_packages = ["python3", "python3-pip", "python3-virtualenv"]
 
 [[category.item]]
 id = "vscode"
 name = "Code - OSS"
 description = "Editor de código (versión libre de VS Code)"
 packages = ["code"]
+void_packages = ["vscode"]
 
 [[category.item]]
 id = "docker"
 name = "Docker"
 description = "Contenedores"
 packages = ["docker", "docker-compose"]
+void_packages = ["docker", "docker-compose"]
 services = ["docker"]
 
 [[category.item]]
@@ -247,6 +272,7 @@ id = "podman"
 name = "Podman"
 description = "Contenedores sin servicio ni root (compatible con Docker)"
 packages = ["podman", "podman-compose"]
+void_packages = ["podman", "podman-compose"]
 
 [[category]]
 id = "office"
@@ -257,12 +283,14 @@ id = "libreoffice"
 name = "LibreOffice"
 description = "Suite ofimática completa"
 packages = ["libreoffice-fresh", "libreoffice-fresh-es"]
+void_packages = ["libreoffice", "libreoffice-i18n-es"]
 
 [[category.item]]
 id = "okular"
 name = "Okular"
 description = "Visor de PDF y documentos"
 packages = ["okular"]
+void_packages = ["okular"]
 
 [[category]]
 id = "multimedia"
@@ -273,6 +301,7 @@ id = "vlc"
 name = "VLC"
 description = "Reproductor de vídeo y audio, con todos sus plugins"
 packages = ["vlc", "vlc-plugins-all"]
+void_packages = ["vlc"]
 default = true
 
 [[category.item]]
@@ -280,12 +309,14 @@ id = "obs"
 name = "OBS Studio"
 description = "Grabación y emisión de pantalla"
 packages = ["obs-studio"]
+void_packages = ["obs"]
 
 [[category.item]]
 id = "kdenlive"
 name = "Kdenlive"
 description = "Editor de vídeo"
 packages = ["kdenlive"]
+void_packages = ["kdenlive"]
 
 [[category]]
 id = "graphics"
@@ -296,18 +327,21 @@ id = "blender"
 name = "Blender"
 description = "Modelado, animación y render 3D"
 packages = ["blender"]
+void_packages = ["blender"]
 
 [[category.item]]
 id = "gimp"
 name = "GIMP"
 description = "Edición de imágenes"
 packages = ["gimp"]
+void_packages = ["gimp"]
 
 [[category.item]]
 id = "krita"
 name = "Krita"
 description = "Pintura digital"
 packages = ["krita", "kimageformats"]
+void_packages = ["krita", "kf6-kimageformats"]
 default = true
 
 [[category.item]]
@@ -315,6 +349,7 @@ id = "inkscape"
 name = "Inkscape"
 description = "Gráficos vectoriales"
 packages = ["inkscape"]
+void_packages = ["inkscape"]
 default = true
 
 [[category]]
@@ -326,6 +361,7 @@ id = "steam"
 name = "Steam"
 description = "Tienda y lanzador de juegos (necesita el repositorio multilib)"
 packages = ["steam"]
+void_packages = ["steam", "libgcc-32bit", "libstdc++-32bit", "libdrm-32bit", "libglvnd-32bit", "mesa-dri-32bit"]
 repos = ["multilib"]
 
 [[category]]
@@ -337,6 +373,7 @@ id = "firewall"
 name = "Cortafuegos"
 description = "firewalld, activado: bloquea las conexiones entrantes que no hayas pedido. Se ajusta en Preferencias del sistema → Cortafuegos"
 packages = ["firewalld"]
+void_packages = ["firewalld"]
 services = ["firewalld"]
 default = true
 
@@ -345,12 +382,15 @@ id = "flatpak"
 name = "Flatpak"
 description = "Instalar aplicaciones de Flathub"
 packages = ["flatpak"]
+void_packages = ["flatpak"]
 
 [[category.item]]
 id = "printing"
 name = "Impresoras"
 description = "Soporte de impresión (CUPS)"
 packages = ["cups", "cups-pdf", "system-config-printer"]
+void_packages = ["cups", "cups-pdf", "cups-filters", "system-config-printer"]
+void_services = ["cupsd"]
 services = ["cups"]
 default = true
 
@@ -359,10 +399,12 @@ id = "smb"
 name = "Carpetas de red (Samba/SMB)"
 description = "Conectar con un NAS (QNAP, Synology…) o carpetas compartidas de Windows: smb:// en Dolphin y montarlas con mount -t cifs o en fstab"
 packages = ["cifs-utils", "smbclient", "kio-fuse"]
+void_packages = ["cifs-utils", "smbclient", "kf6-kio-fuse"]
 
 [[category.item]]
 id = "ssh"
 name = "Servidor SSH"
 description = "Acceso remoto por SSH"
 packages = ["openssh"]
+void_packages = ["openssh"]
 services = ["sshd"]

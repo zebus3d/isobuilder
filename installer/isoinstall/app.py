@@ -30,6 +30,7 @@ ToggleButton.BUTTON_INNER = "✓"
 from .backend import geo, hardware
 from .backend.catalog import Catalog, load_catalog
 from .backend.config import InstallConfig
+from .backend import distro
 from .backend.desktop import load_profiles
 from .backend.drivers import DriverPlan, choose_drivers
 from .backend.plan import Plan, build_plan
@@ -73,7 +74,7 @@ class IsoInstallApp(App):
         self.cfg = cfg
         self.hw = hw
         self.catalog = catalog
-        self.profiles = load_profiles()
+        self.profiles = load_profiles(base=cfg.base)
         self.dry_run = dry_run
         self.project = project
         self.online = False
@@ -92,6 +93,8 @@ class IsoInstallApp(App):
         20-40 s); al instalar, el paso de preparar reutiliza la medición en vez de esperarla.
         Si luego se cambia de país, se lanza otra; si no se llega a medir, se mide al instalar."""
         country = self.cfg.mirror_country or ""
+        if self.cfg.base == "void":     # en Void no se miden (void_mirrors.py)
+            return
         if self.dry_run or not self.online or self._mirrors_for == country or os.geteuid() != 0:
             return
         import subprocess
@@ -151,7 +154,7 @@ class IsoInstallApp(App):
         sw = self.cfg.software if self.cfg.software is not None else self.catalog.defaults()
         multilib = "multilib" in self.catalog.resolve(sw)[2]
         return choose_drivers(self.hw.pci, self.hw.cpu_vendor, self.hw.laptop, multilib,
-                              nvidia or self.cfg.nvidia_driver, self.cfg.kernel)
+                              nvidia or self.cfg.nvidia_driver, self.cfg.kernel, base=self.cfg.base)
 
     def build_plan(self) -> Plan:
         scripts = sorted(str(p) for p in POST_DIR.glob("*.sh")) if POST_DIR.is_dir() else []
@@ -275,6 +278,7 @@ def load_project() -> dict:
 
 def initial_config(project: dict) -> InstallConfig:
     cfg = InstallConfig()
+    cfg.base = distro.normalize(project.get("base"))
     cfg.distro_name = project.get("distro_name", cfg.distro_name)
     cfg.distro_id = project.get("distro_id", cfg.distro_id)
     cfg.hostname = project.get("distro_id", cfg.hostname)
@@ -308,14 +312,17 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--demo", action="store_true", help="hardware simulado (implica --dry-run)")
     ap.add_argument("--config", help="JSON con las respuestas (exportado desde el resumen)")
     ap.add_argument("--yes", action="store_true", help="con --config: instalar sin interfaz")
+    ap.add_argument("--base", choices=distro.BASES, help="(pruebas) instalador de Arch o de Void")
     args = ap.parse_args(argv)
 
     project = load_project()
     cfg = InstallConfig.load(args.config) if args.config else initial_config(project)
-    catalog = load_catalog()
+    if args.base:                       # probar el instalador de otra base en modo prueba
+        cfg.base = args.base
+    catalog = load_catalog(base=cfg.base)
     hw = demo_hardware() if args.demo else hardware.detect()
 
-    live = Path("/run/archiso").is_dir()
+    live = distro.running_live()
     dry_run = args.dry_run or args.demo or not (live and os.geteuid() == 0)
     if not dry_run and not live:  # pragma: no cover - defensa extra
         dry_run = True
@@ -329,7 +336,7 @@ def main(argv: list[str] | None = None) -> int:
 
 def _unattended(cfg: InstallConfig, hw, catalog: Catalog, dry_run: bool) -> int:
     from .backend.runner import Event, Executor, StepFailed, copy_log_to_target
-    plan = build_plan(cfg, hw, load_profiles(), catalog,
+    plan = build_plan(cfg, hw, load_profiles(base=cfg.base), catalog,
                       sorted(str(p) for p in POST_DIR.glob("*.sh")) if POST_DIR.is_dir() else [])
 
     def show(ev: Event) -> None:

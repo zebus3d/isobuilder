@@ -17,6 +17,14 @@ attempt() {
     [[ -e $marker ]]
 }
 
+# cage necesita la carpeta de la sesión (la crea elogind/systemd-logind); si no está, se crea.
+if [[ -n $XDG_RUNTIME_DIR && ! -d $XDG_RUNTIME_DIR ]]; then
+    mkdir -p -m 0700 "$XDG_RUNTIME_DIR"
+elif [[ -z $XDG_RUNTIME_DIR ]]; then
+    export XDG_RUNTIME_DIR=/tmp/runtime-$UID
+    mkdir -p -m 0700 "$XDG_RUNTIME_DIR"
+fi
+
 if compgen -G "/dev/dri/card*" >/dev/null; then
     attempt cage -s -- kitty --start-as=fullscreen isoinstall && exit 0
     WLR_RENDERER=pixman attempt cage -s -- foot -o colors.background=1a1a1a \

@@ -44,8 +44,15 @@ def _tilde(path: Path) -> str:
 
 def build_checks(project: Project, online: bool | None = None) -> list[Check]:
     checks = []
-    missing = check_environment()
-    if missing:
+    missing = check_environment(project.base)
+    if missing and project.is_void:
+        checks.append(Check("tools", False, "Faltan herramientas para crear ISOs de Void",
+                            "xbps y void-mklive se descargan solos al construir; solo hacen falta "
+                            "estas, que trae casi cualquier Linux:\n" + "\n".join(missing)))
+    elif project.is_void:
+        checks.append(Check("tools", True, "Herramientas para crear ISOs de Void",
+                            "git, curl y tar están; xbps y void-mklive se descargan solos al construir."))
+    elif missing:
         checks.append(Check("tools", False, "Faltan las herramientas para crear ISOs",
                             "Hace falta el paquete «archiso» (el mismo que usa Arch para sus ISOs). "
                             "Se instala una vez y pide tu contraseña.\n" + "\n".join(missing),
@@ -62,7 +69,8 @@ def build_checks(project: Project, online: bool | None = None) -> list[Check]:
     if online is None:
         online = sysdata.online()
     checks.append(Check("net", online, "Conexión a Internet" if online else "Sin conexión a Internet",
-                        "Se descargan los paquetes de Arch y los de AUR." if online else
+                        ("Se descargan los paquetes de Void." if project.is_void else
+                         "Se descargan los paquetes de Arch y los de AUR.") if online else
                         "Hace falta Internet para descargar los paquetes. Revisa la conexión."))
     return checks
 
