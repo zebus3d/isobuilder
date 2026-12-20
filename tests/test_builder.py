@@ -493,3 +493,23 @@ def test_remote_repo_needs_all_three(project):
     assert any("los tres o ninguno" in e for e in project.validate())
     project.own_remote_name, project.own_remote_key = "zebus3d", "no-existe.gpg"
     assert any("No existe la clave" in e for e in project.validate())
+
+
+def test_makepkg_lists_packages_after_pkgver(tmp_path):
+    """Con pkgver() (recetas de git), la versión cambia al compilar: el paquete que vale es el de
+    la lista de después, no el de antes (si no, no entraba en el repo y no se avisaba)."""
+    old = tmp_path / "pkgs/app-r1.aaa-1-any.pkg.tar.zst"
+    new = tmp_path / "pkgs/app-r2.bbb-1-any.pkg.tar.zst"
+
+    class FakeRunner(Runner):
+        listed = 0
+
+        def run(self, argv, cwd=None, env=None, check=True, capture=False):
+            if argv[:2] == ["makepkg", "--packagelist"]:
+                self.listed += 1
+                return f"{old if self.listed == 1 else new}\n"
+            new.parent.mkdir(parents=True, exist_ok=True)
+            new.write_text("")
+            return ""
+
+    assert localrepo._makepkg(FakeRunner(lambda e: None), tmp_path, reuse=False) == [new]

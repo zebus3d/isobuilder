@@ -29,6 +29,7 @@ from ..core.plasma import capture_plasma
 from ..core.project import ID_RE, PKG_RE, Project, make_id
 from ..core.runner import BuildError, Event, Runner
 from ..core.tomlwrite import save_catalog
+from ..core.void.own import VOID_FILE, void_dir
 from .widgets import (CheckRow, Collapsible, HelpCard, ListEditor, big_button, button, combo,
                       combo_value, elide_label, label, set_combo)
 
@@ -468,9 +469,6 @@ class SoftwarePage(Page):
         self.catalog = load_catalog(path if path and path.is_file() else BUILTIN_FILE)
         self.folder = p.own_folder
         self._set_own(p.own_folder_recipes(), p.own_pkgbuild_dirs(), p.own_not_default_dirs())
-        self.choose_btn.setEnabled(not p.is_void)
-        self.choose_btn.setToolTip("En las ISOs de Void todavía no se pueden meter tus programas."
-                                   if p.is_void else self.choose_btn.toolTip())
         self._fill()
 
     def _set_own(self, available: list[Path], chosen: list[Path], not_default: list[Path]) -> None:
@@ -508,11 +506,16 @@ class SoftwarePage(Page):
         name = self.project.name if self.project else ""
         title = f"Programas de {name}" if name else "Tus programas"
         void = bool(self.project and self.project.is_void)
-        own_top = QTreeWidgetItem([title + ("  (todavía no van en las ISOs de Void)" if void else
-                                            f"  (recetas de {self.folder})" if self.folder else "")])
+        own_top = QTreeWidgetItem([title + (f"  (recetas de {self.folder})" if self.folder else "")])
         own_top.setData(self.NAME, Qt.UserRole, ("own-cat", ""))
         for key, (t, desc, iso, default) in self.own.items():
-            child = self._row([t, "", "", desc, "Receta propia (PKGBUILD)"], "own", key, iso, default)
+            source = "Receta propia (PKGBUILD)"
+            if void:
+                vdir = void_dir(Path(key).expanduser().resolve())
+                source = ("Receta propia (PKGBUILD, reempaquetada para Void)"
+                          if vdir and (vdir / VOID_FILE).is_file() else
+                          "Sin versión para Void: no irá en la ISO")
+            child = self._row([t, "", "", desc, source], "own", key, iso, default)
             child.setToolTip(self.NAME, str(Path(key).expanduser()))
             child.setToolTip(self.DESC, desc)
             own_top.addChild(child)
@@ -607,11 +610,15 @@ class SoftwarePage(Page):
 
     def set_folder(self, folder: Path) -> bool:
         """Elige la carpeta de recetas: todos sus programas, en la ISO y marcados. Si la carpeta es
-        una receta suelta, vale su carpeta madre. False si no hay ninguna receta."""
+        una receta suelta, vale su carpeta madre; si las recetas están en arch/ (con void/ al lado,
+        como en zebus3d-packages), la de encima. False si no hay ninguna receta."""
         if (folder / "PKGBUILD").is_file():
             folder = folder.parent
-        found = sorted(d for d in folder.iterdir() if (d / "PKGBUILD").is_file()) \
-            if folder.is_dir() else []
+        if folder.name == "arch" and (folder.parent / "void").is_dir():
+            folder = folder.parent
+        recipes = folder / "arch" if (folder / "arch").is_dir() else folder
+        found = sorted(d for d in recipes.iterdir() if (d / "PKGBUILD").is_file()) \
+            if recipes.is_dir() else []
         if not found:
             self.error.setText(f"En {folder} no hay ninguna receta (subcarpetas con un PKGBUILD).")
             self.error.show()

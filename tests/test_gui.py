@@ -195,3 +195,20 @@ def test_new_project_remembers_recipes_folder(window, tmp_path):
     assert saved.own_folder == str(recetas)
     assert saved.own_pkgbuilds == [str(recetas / "primera")]      # la librería entra sola al crear
     assert window.pages[1].choose_btn.objectName() == ""          # con carpeta, botón normal
+
+
+def test_own_folder_with_arch_and_void(window, tmp_path):
+    """Una carpeta como zebus3d-packages: las recetas en arch/ y lo de Void en void/. Vale elegir
+    la carpeta, arch/ o una receta suelta: se guarda la de encima."""
+    create(window, tmp_path)
+    page = window.pages[1]
+    window.nav.setCurrentRow(1)
+    pk = tmp_path / "paquetes"
+    for name in ("uno", "dos"):
+        (pk / "arch" / name).mkdir(parents=True)
+        (pk / "arch" / name / "PKGBUILD").write_text(f'pkgname={name}\npkgdesc="{name}"\n')
+    (pk / "void" / "uno").mkdir(parents=True)
+    for chosen in (pk, pk / "arch", pk / "arch" / "uno"):
+        assert page.set_folder(chosen)
+        assert page.folder.endswith("paquetes")
+        assert [r.text(page.DESC) for r in page.rows("own")] == ["dos", "uno"]

@@ -177,7 +177,10 @@ def _makepkg(runner: Runner, src: Path, reuse: bool = True) -> list[Path]:
     # compilación ya se instalaron con install-deps.
     runner.run(["makepkg", "-f", "--nodeps", "--noconfirm", "--nocheck", "--cleanbuild"],
                cwd=src, env=env)
-    return [p for p in expected if p.is_file()]
+    # Con pkgver() (recetas de git), makepkg acaba de reescribir la versión en el PKGBUILD: la
+    # lista de antes puede ser de la versión vieja, así que se vuelve a pedir.
+    built = _packagelist(runner.run(["makepkg", "--packagelist"], cwd=src, env=env, capture=True))
+    return [p for p in built if p.is_file()]
 
 
 def build_local_pkgbuild(runner: Runner, pkgdir: Path) -> list[Path]:

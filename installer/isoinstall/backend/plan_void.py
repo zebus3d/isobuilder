@@ -114,6 +114,11 @@ def build_void_plan(cfg: InstallConfig, hw: Hardware, profiles: dict[str, Deskto
         steps.append(_post_step(post_scripts, ch=xchroot))
     steps.append(Step("finish", "Terminar").add(Cmd("find", f"{TARGET}/var/cache/xbps", "-mindepth", "1",
                                                     "-delete", check=False),
+                                                # xchroot deja un resolv.conf vacío (el punto de
+                                                # montaje del de la ISO): con él, openresolv no lo
+                                                # rellena al arrancar y no hay DNS. Sin él, lo crea.
+                                                Cmd("find", f"{TARGET}/etc/resolv.conf", "-maxdepth", "0",
+                                                    "-type", "f", "-empty", "-delete", check=False),
                                                 Cmd("sync"),
                                                 *(Cmd("swapoff", s, check=False) for s in lay.swap),
                                                 Cmd("umount", "-R", TARGET, check=False)))
@@ -208,6 +213,9 @@ def _locale_step(cfg: InstallConfig) -> Step:
              # Void lee el teclado y la letra de la consola de rc.conf (runit).
              WriteFile("/etc/rc.conf", f"\n# isoinstall\nKEYMAP=\"{cfg.keymap}\"\nFONT=\"ter-v22n\"\n"
                                        "HARDWARECLOCK=\"UTC\"\n", append=True),
+             # Plasma (KWin en Wayland) no lee xorg.conf.d: en Arch lo saca de systemd-localed,
+             # que Void no tiene. Su configuración de serie, para todos los usuarios y SDDM:
+             WriteFile("/etc/xdg/kxkbrc", f"[Layout]\nLayoutList={cfg.xkb_layout}\nUse=true\n"),
              WriteFile("/etc/X11/xorg.conf.d/00-keyboard.conf",
                        'Section "InputClass"\n    Identifier "system-keyboard"\n'
                        '    MatchIsKeyboard "on"\n'

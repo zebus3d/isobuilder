@@ -390,10 +390,11 @@ class MainWindow(QMainWindow):
             project = load_project(toml)
         except ProjectError:
             return
-        if project.own_folder or project.is_void:      # en Void todavía no van tus programas
+        if project.own_folder:
             return
         project.own_folder = folder
-        project.own_pkgbuilds = [f"{folder}/{d.name}" for d in project.own_folder_recipes()
+        base = project.own_folder_path()
+        project.own_pkgbuilds = [f"{folder}/{d.relative_to(base)}" for d in project.own_folder_recipes()
                                  if not localrepo.is_library_recipe(d)]
         save_project(project)
 

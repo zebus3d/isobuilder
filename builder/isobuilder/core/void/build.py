@@ -1,21 +1,25 @@
 """Construir una ISO de Void (lo llama core/build.py cuando el proyecto dice base = "void").
 
-Los pasos son los mismos siete de Arch, con lo de Void: sin AUR ni PKGBUILD (tus programas
-todavía no se empaquetan para Void), el repo local con xbps-create y la ISO con void-mklive.
+Los pasos son los mismos siete de Arch, con lo de Void: sin AUR, tus programas reempaquetados
+para xbps (ver own.py), el repo local con xbps-create y la ISO con void-mklive.
 """
 
 from __future__ import annotations
 
 import os
+import shutil
+import subprocess
+from dataclasses import replace
 from pathlib import Path
 from typing import Callable
 
 import isoinstall
 from isoinstall.backend.catalog import BUILTIN_FILE as DEFAULT_CATALOG
 
+from .. import localrepo as arch_repo
 from ..project import Project
 from ..runner import BuildError, Runner
-from . import live, localrepo, tools
+from . import live, localrepo, own, tools
 
 STEPS = ["Comprobar", "Herramientas de Void", "Paquetes propios", "Repo local",
          "Entorno live", "Construir la ISO", "Suma de comprobación"]
@@ -73,12 +77,16 @@ def build(project: Project, r: Runner, opts, helper_cmd: list[str],
             r.emit("line", "aviso: no hay Plasma capturado; ejecuta «isobuilder capture-plasma». "
                            "Se usará el Plasma de serie.")
 
+    own_pkgs, own_programs = _own_programs(project, r, xbps, work, pkg_dir)
+    packages += own_pkgs
+
     step(3)
     repo_dir = localrepo.make_repo(r, xbps, work / "repo", packages)
 
     step(4)
     catalog_src = project.catalog_path() or DEFAULT_CATALOG
-    include, live_pkgs, services = live.prepare_include(project, repo_dir, catalog_src, plasma_profile)
+    include, live_pkgs, services = live.prepare_include(project, repo_dir, catalog_src, plasma_profile,
+                                                        own_programs)
     script_dir = work / "void" / "mklive"
     if (mklive_src / "mklive.sh").is_file():
         live.prepare_mklive(mklive_src, script_dir, project.live_desktop, project.name)
@@ -111,3 +119,52 @@ def build(project: Project, r: Runner, opts, helper_cmd: list[str],
     (output.parent / (output.name + ".sha256")).write_text(f"{digest}  {output.name}\n")
     r.emit("done", f"{output}  ({output.stat().st_size / 1024**3:.2f} GiB)")
     return output
+
+
+def _own_programs(project: Project, r: Runner, xbps: Path, work: Path,
+                  pkg_dir: Path) -> tuple[list[Path], list[arch_repo.OwnPackage]]:
+    """Tus programas, compilados con makepkg y reempaquetados para xbps (ver own.py). Devuelve
+    los paquetes y los programas que ofrece el instalador (con sus nombres de Void)."""
+    chosen = project.own_pkgbuild_dirs()
+    if not chosen:
+        return [], []
+    recipes, skipped = own.plan(chosen)
+    for src in skipped:
+        r.emit("line", f"aviso: {src.name} no tiene versión para Void (falta void/{src.name}/"
+                       f"{own.VOID_FILE} en la carpeta de recetas); no va en la ISO")
+    if not recipes:
+        return [], []
+    compiled = [rec for rec in recipes if rec.arch_src]
+    if compiled and shutil.which("makepkg") is None and not r.dry_run:
+        raise BuildError("Para meter tus programas en una ISO de Void hace falta makepkg (pacman): "
+                         "se compilan con su receta de Arch y se reempaquetan para Void.")
+    python = own.void_python(r, xbps)
+    if compiled and python != own.host_python():
+        raise BuildError(f"Void tiene Python {python} y este equipo {own.host_python()}: tus programas "
+                         "se compilan con el Python de este equipo, así que no funcionarían en Void.")
+    not_default = set(project.own_not_default_dirs())
+    packages: list[Path] = []
+    programs: list[arch_repo.OwnPackage] = []
+    for rec in recipes:
+        if rec.wheel:
+            r.emit("line", f"Librería de PyPI para Void: {rec.names[0]} {rec.wheel['version']}")
+            pkg = own.build_wheel(r, xbps, work, rec, python, pkg_dir)
+            packages += [pkg] if pkg else []
+            continue
+        r.emit("line", f"Programa propio para Void: {rec.arch_src}")
+        try:
+            info = arch_repo.srcinfo(rec.arch_src)
+        except (OSError, subprocess.CalledProcessError) as exc:
+            raise BuildError(f"El PKGBUILD de {rec.arch_src} tiene un error: {exc}") from exc
+        built = arch_repo.build_own_pkgbuild(r, arch_repo.prepare_own_pkg(work, rec.arch_src),
+                                             rec.arch_src)
+        packages += own.repackage(r, xbps, work, built, rec,
+                                  {i.name: i.description for i in info}, pkg_dir)
+        if rec.arch_src not in chosen:
+            continue                       # una librería que entra porque la necesita otro
+        names = {p.arch_name: p.name for p in rec.packages}
+        for i in info:
+            if i.name in names and arch_repo.is_program(i):
+                programs.append(replace(i, name=names[i.name],
+                                        default=False if rec.arch_src in not_default else i.default))
+    return packages, programs

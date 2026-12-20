@@ -77,14 +77,12 @@ class Project:
         return self.base == "void"
 
     def ignored_for_base(self) -> list[str]:
-        """Lo del proyecto que esta base no usa (en Void: AUR y los programas propios)."""
+        """Lo del proyecto que esta base no usa (en Void: AUR y el repo de pacman)."""
         if not self.is_void:
             return []
         out = []
         if self.aur_packages:
             out.append("[aur] packages (AUR solo existe en Arch)")
-        if self.own_pkgbuilds:
-            out.append("[own] pkgbuilds (en Void todavía no se compilan tus programas)")
         if self.own_remote_url:
             out.append("[own] remote_* (repo de pacman)")
         return out
@@ -126,10 +124,13 @@ class Project:
         return (self.root / Path(self.own_folder).expanduser()).resolve() if self.own_folder else None
 
     def own_folder_recipes(self) -> list[Path]:
-        """Todas las recetas de la carpeta de recetas, elegidas o no (cada subcarpeta con PKGBUILD)."""
+        """Todas las recetas de la carpeta de recetas, elegidas o no (cada subcarpeta con PKGBUILD).
+        Si la carpeta tiene arch/ (y void/ al lado, para las ISOs de Void), están en arch/."""
         folder = self.own_folder_path()
         if not folder or not folder.is_dir():
             return []
+        if (folder / "arch").is_dir():
+            folder = folder / "arch"
         return sorted(d for d in folder.iterdir() if (d / "PKGBUILD").is_file())
 
     def own_remote_key_path(self) -> Path | None:

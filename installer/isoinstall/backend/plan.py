@@ -222,6 +222,11 @@ def _users_step(cfg: InstallConfig, ch=chroot) -> Step:
     step.add(ch("useradd", "-m", "-G", groups, "-s", SHELL_PATH[cfg.shell],
                     *(("-c", u.full_name) if u.full_name else ()), u.username))
     step.add(_set_password(u.username, u.password, u.password_hash, ch))
+    if cfg.shell == "zsh":
+        # Sin ~/.zshrc, zsh abre su asistente de configuración en la primera terminal. La config
+        # común está en /etc/zsh/zshrc; touch respeta un .zshrc que ya viniera de /etc/skel.
+        zshrc = f"/home/{u.username}/.zshrc"
+        step.add(ch("touch", zshrc), ch("chown", f"{u.username}:", zshrc))
     if u.sudo:
         step.add(WriteFile("/etc/sudoers.d/10-wheel", "%wheel ALL=(ALL:ALL) ALL\n", mode=0o440))
     if cfg.lock_root:

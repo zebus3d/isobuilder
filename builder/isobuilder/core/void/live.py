@@ -92,7 +92,8 @@ def live_browser_void(catalog_text: str) -> tuple[list[str], str]:
 
 
 def prepare_include(project: Project, repo_dir: Path, catalog_src: Path | None,
-                    plasma_profile: bool) -> tuple[Path, list[str], list[str]]:
+                    plasma_profile: bool, own_programs: list | None = None,
+                    ) -> tuple[Path, list[str], list[str]]:
     """Monta work/void/include y devuelve (carpeta, paquetes extra del live, servicios)."""
     inc = project.work_dir / "void" / "include"
     if inc.exists():
@@ -100,7 +101,7 @@ def prepare_include(project: Project, repo_dir: Path, catalog_src: Path | None,
     inc.mkdir(parents=True)
     desktop = project.live_desktop
 
-    _installer_data(inc, project, catalog_src, plasma_profile, [])
+    _installer_data(inc, project, catalog_src, plasma_profile, own_programs or [])
     catalog_text = (inc / "etc/isoinstall/catalog.toml").read_text() \
         if (inc / "etc/isoinstall/catalog.toml").is_file() else ""
     browser_pkgs, browser_desktop = live_browser_void(catalog_text)

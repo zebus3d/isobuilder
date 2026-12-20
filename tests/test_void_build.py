@@ -69,7 +69,8 @@ def test_project_base_default_and_invalid(tmp_path):
 
 def test_ignored_for_void(void_project):
     void_project.aur_packages = ["paru-bin"]
-    void_project.own_pkgbuilds = ["~/x"]
+    void_project.own_pkgbuilds = ["~/x"]          # tus programas sí van (ver test_void_own.py)
+    void_project.own_remote_url = "https://example.org/repo"
     assert len(void_project.ignored_for_base()) == 2
 
 

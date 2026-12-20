@@ -74,8 +74,8 @@ ISO de Void Linux (glibc) con el mismo instalador. Si falta, la base es `arch`.
   fija y comprobada, `xbps-static` (sha256) y `void-mklive` (commit). Solo hacen falta `git`,
   `curl` y `tar`. `void-mklive` hace la ISO; el paso que necesita root es la orden `mklive` de
   `root_helper.py`, que vuelve a comprobar todos sus argumentos.
-- El repo local (instalador y tu Plasma capturado) se hace con `xbps-create` + `xbps-rindex`, sin
-  compilar nada.
+- El repo local (instalador, tu Plasma capturado y tus programas) se hace con `xbps-create` +
+  `xbps-rindex`.
 - El instalador usa `xbps-install`, `xchroot`, `xgenfstab`, `libc-locales`, dracut
   (`xbps-reconfigure -fa`) y servicios de **runit** (`/etc/runit/runsvdir/default`). Ofrece Plasma
   o ninguno, `linux` / `linux-lts` / `linux-mainline`, **solo GRUB** y **sin snapshots** (btrfs sí,
@@ -84,8 +84,14 @@ ISO de Void Linux (glibc) con el mismo instalador. Si falta, la base es `arch`.
 - **Catálogo**: cada programa puede llevar `void_packages`, `void_services` y `void_flatpak`. Lo que no
   tiene nombre en Void se ofrece desde Flathub (Discord…) o no se ofrece (Brave va solo como
   Flatpak).
-- **Todavía no**: tus programas (PKGBUILD), AUR, repo de pacman propio y GNOME/XFCE/Hyprland/i3. Si
-  el proyecto los tiene, se avisa al construir y se ignoran.
+- **Tus programas**: se compilan con su PKGBUILD (makepkg, como en Arch) y se reempaquetan con
+  `xbps-create`, con las dependencias de Void que dice `void/<receta>/void.toml` en la carpeta de
+  recetas (las recetas de Arch, en `arch/`). Las librerías que no están en Void salen de su rueda
+  de PyPI (`void.toml` con `pypi`, `version`, `wheel` y `sha256`) y entran solas si un programa
+  las necesita. Una receta sin `void.toml` no va en la ISO (se avisa). Ejemplo:
+  [zebus3d-packages](https://github.com/zebus3d/zebus3d-packages).
+- **Todavía no**: AUR, repo propio para actualizar los equipos instalados y GNOME/XFCE/Hyprland/i3.
+  Si el proyecto los tiene, se avisa al construir y se ignoran.
 - En el live, el usuario `live` lo crea el initramfs de void-mklive al arrancar; el autologin de tty1 es
   `/etc/sv/agetty-tty1/conf` y Plasma arranca con `dbus-run-session`.
 

@@ -203,3 +203,20 @@ def test_arch_plan_unchanged_by_default():
     c.disk.device = "/dev/nvme0n1"
     plan = build_plan(c, hw(), load_profiles(), load_catalog())
     assert any(a[0] == "pacstrap" for a in argvs(plan))
+
+
+def test_installed_system_details_found_in_vm():
+    """Lo que salió al probar el sistema instalado en una VM (2026-12-20)."""
+    plan = plan_of(cfg(shell="zsh", xkb_layout="es"))
+    files = {a.path: a.content for s in plan.steps for a in s.actions if isinstance(a, WriteFile)}
+    # Plasma no lee xorg.conf.d en Wayland, y Void no tiene systemd-localed: kxkbrc de serie.
+    assert files["/etc/xdg/kxkbrc"] == "[Layout]\nLayoutList=es\nUse=true\n"
+    finish = [a.argv for a in step(plan, "finish").actions]
+    # El resolv.conf vacío que deja xchroot se borra antes de desmontar (si no, no hay DNS).
+    rm = finish.index(("find", "/mnt/etc/resolv.conf", "-maxdepth", "0", "-type", "f", "-empty", "-delete"))
+    assert rm < finish.index(("umount", "-R", "/mnt"))
+    # Con zsh, un ~/.zshrc para que no salga el asistente de zsh-newuser-install.
+    users = [a.argv for a in step(plan, "users").actions if isinstance(a, Cmd)]
+    assert ("xchroot", "/mnt", "touch", "/home/ana/.zshrc") in users
+    assert ("xchroot", "/mnt", "chown", "ana:", "/home/ana/.zshrc") in users
+    assert not any("zshrc" in " ".join(a) for a in argvs(plan_of(cfg(shell="bash"))))
