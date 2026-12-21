@@ -40,8 +40,9 @@ Screen {
 
 /* --- menú de pasos ------------------------------------------------------------------------- */
 
+/* Lo justo para «Sistema y drivers» con su número y sus márgenes. */
 #sidebar {
-    width: 30;
+    width: 25;
     height: 1fr;
     background: $surface;
     border: none;
