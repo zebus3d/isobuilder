@@ -122,3 +122,30 @@ def test_dry_run_build_with_own_programs(tmp_path):
     catalog = tomllib.loads((project.work_dir / "void/include/etc/isoinstall/catalog.toml").read_text())
     own_cat = next(c for c in catalog["category"] if c["id"] == "own")
     assert [i["packages"] for i in own_cat["item"]] == [["mi-app"]]
+
+
+def test_receta_que_se_compila_dentro_de_void(tmp_path):
+    from isobuilder.core.void import own
+    d = tmp_path / "void" / "visor"
+    d.mkdir(parents=True)
+    (d / "void.toml").write_text('container = true\nmakedepends = ["cargo", "qt6-base-devel"]\n\n'
+                                 '[visor]\ndepends = ["qt6-webengine"]\n')
+    rec = own.load_recipe(d)
+    assert rec.container and rec.makedepends == ["cargo", "qt6-base-devel"]
+    assert [(p.arch_name, p.depends) for p in rec.packages] == [("visor", ["qt6-webengine"])]
+    # makedepends sin container no tiene sentido
+    (d / "void.toml").write_text('makedepends = ["cargo"]\n[visor]\n')
+    import pytest
+    from isobuilder.core.runner import BuildError
+    with pytest.raises(BuildError):
+        own.load_recipe(d)
+    # La imagen depende solo de lo que se instala en ella (sin importar el orden)
+    assert own.image_tag(["b", "a"]) == own.image_tag(["a", "b", "a"])
+
+
+def test_version_de_xbps_desde_srcinfo():
+    from isobuilder.core.void import own
+    info = "pkgbase = visor\n\tpkgver = 0.1.0.r0.g08e5a8e\n\tpkgrel = 2\n\tarch = x86_64\n\npkgname = visor\n"
+    assert own.srcinfo_version(info) == ("0.1.0.r0.g08e5a8e_2", "x86_64")
+    assert own.srcinfo_version("\tpkgver = 1.0-rc1\n\tpkgrel = 1\n\tepoch = 2\n\tarch = any\n") == \
+        ("2.1.0.rc1_1", "noarch")

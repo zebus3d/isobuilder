@@ -4,13 +4,25 @@ Cada receta de Arch (arch/<receta>/PKGBUILD) se compila con makepkg como en una 
 lo que sale se reempaqueta con xbps-create: los mismos ficheros, con las dependencias de Void que
 dice void/<receta>/void.toml. Las librerías que no están en Void salen de su rueda oficial de
 PyPI (void/<nombre>/void.toml con «pypi»), comprobada por su sha256. Una receta sin void.toml
-(mmd-viewer, compilado en Rust contra las librerías de Arch) no va en las ISOs de Void.
+no va en las ISOs de Void.
+
+Lo que se compila contra librerías del sistema (mmd-viewer: Rust y C++ contra Qt) no se puede
+reempaquetar: el binario de Arch pide su Qt (6.12) y Void tiene otro (6.11). Con
+«container = true», las fuentes se bajan igual (makepkg -o, en este equipo) pero prepare(),
+build() y package() del PKGBUILD se ejecutan dentro de un contenedor de Void (podman, sin root)
+con lo que diga «makedepends» (nombres de Void), contra las librerías de Void.
 
     [<paquete de Arch>]                    pypi = "PyJWT"
     name = "<nombre en Void>"   # opcional  version = "2.15.1"
     depends = ["python3", ...]              wheel = "pyjwt-2.15.1-py3-none-any.whl"
                                             sha256 = "…"
-                                            depends = ["python3", ...]
+    container = true            # opcional  depends = ["python3", ...]
+    makedepends = ["cargo", ...]   # con container
+    void_only = true            # opcional: el programa ya está en Arch; la receta de arch/
+                                # solo sirve para las fuentes (EtherApe)
+
+Todas las recetas con «container» de una ISO se compilan en la misma imagen (con los makedepends
+de todas juntos), para no montar una imagen por programa.
 """
 
 from __future__ import annotations
@@ -46,6 +58,8 @@ class VoidRecipe:
     packages: list[VoidPkg]
     arch_src: Path | None = None                  # la receta de arch/ que se reempaqueta
     wheel: dict | None = None                     # pypi, version, wheel, sha256
+    container: bool = False                       # se compila dentro de Void (podman)
+    makedepends: list[str] = field(default_factory=list)
 
     @property
     def names(self) -> list[str]:
@@ -77,6 +91,13 @@ def load_recipe(folder: Path, arch_src: Path | None = None) -> VoidRecipe:
             raise BuildError(f"{path}: solo valen ruedas de Python puro (…-none-any.whl)")
         pkg = VoidPkg("", folder.name, _strings(data.get("depends", []), str(path)))
         return VoidRecipe(folder, [pkg], wheel={k: data[k] for k in ("pypi", "version", "wheel", "sha256")})
+    data.pop("void_only", None)      # lo usa project.py: en Arch, la receta no se ofrece
+    container = data.pop("container", False)
+    if not isinstance(container, bool):
+        raise BuildError(f"{path}: «container» es true o false")
+    makedepends = _strings(data.pop("makedepends", []), str(path))
+    if makedepends and not container:
+        raise BuildError(f"{path}: «makedepends» solo vale con «container = true»")
     pkgs = []
     for arch_name, table in data.items():
         if not isinstance(table, dict):
@@ -85,7 +106,7 @@ def load_recipe(folder: Path, arch_src: Path | None = None) -> VoidRecipe:
                             _strings(table.get("depends", []), f"{path} [{arch_name}]")))
     if not pkgs:
         raise BuildError(f"{path} está vacío")
-    return VoidRecipe(folder, pkgs, arch_src=arch_src)
+    return VoidRecipe(folder, pkgs, arch_src=arch_src, container=container, makedepends=makedepends)
 
 
 def plan(chosen: list[Path]) -> tuple[list[VoidRecipe], list[Path]]:
@@ -259,3 +280,138 @@ def build_wheel(r: Runner, xbps: Path, work: Path, recipe: VoidRecipe, python: s
     version = w["version"].replace("-", ".").replace("_", ".")
     return _create(r, xbps, tree, out_dir, f"{pkg.name}-{version}_1", "noarch",
                    f"{w['pypi']} (librería de Python, de PyPI)", pkg.depends)
+
+
+# --- compilar dentro de Void (podman) ------------------------------------------------------------
+
+VOID_IMAGE = "ghcr.io/void-linux/void-glibc:latest"
+BUILD_IMAGE = "localhost/isobuilder-void-build"
+BASE_TOOLS = ["bash", "base-devel", "findutils"]   # lo que usa HARNESS (find, readelf…)
+IMAGE_MAX_DAYS = 7          # la imagen con las dependencias se rehace cada semana (Void se actualiza)
+# En Void, wx-config se llama wx-config-gtk3: el enlace es para las recetas de Arch (aMule).
+# Fastly y no repo-default (el de la imagen), que es mucho más lento desde muchos sitios.
+CONTAINERFILE = """FROM {base}
+RUN mkdir -p /etc/xbps.d && for f in /usr/share/xbps.d/*-repository-*.conf; do \\
+      sed 's|https://repo-default.voidlinux.org|https://repo-fastly.voidlinux.org|g' "$f" \\
+        > /etc/xbps.d/"$(basename "$f")"; done && \\
+    xbps-install -Syu xbps && xbps-install -yu && \\
+    xbps-install -y {base_tools} {makedepends} && xbps-remove -Oy && \\
+    if [ -e /usr/bin/wx-config-gtk3 ] && [ ! -e /usr/bin/wx-config ]; then \\
+      ln -s wx-config-gtk3 /usr/bin/wx-config; fi
+"""
+# Lo que hace makepkg con las funciones del PKGBUILD, en bash dentro del contenedor: las fuentes
+# ya están en /build/src (makepkg -o en este equipo) y lo instalado sale en /build/out/<paquete>.
+HARNESS = r"""set -eo pipefail
+export CARCH=x86_64
+cd /build
+source ./PKGBUILD
+export srcdir=/build/src
+names=("${pkgname[@]}")
+if declare -F prepare >/dev/null; then cd "$srcdir"; prepare; fi
+if declare -F build >/dev/null; then cd "$srcdir"; build; fi
+rm -rf /build/out
+for n in "${names[@]}"; do
+    export pkgdir=/build/out/$n
+    mkdir -p "$pkgdir"
+    cd "$srcdir"
+    if declare -F "package_$n" >/dev/null; then "package_$n"; else package; fi
+    # Las dependencias que se ven en los binarios: cada librería (NEEDED) que no trae el propio
+    # paquete, con el paquete de Void que la tiene instalada aquí. Van a /build/out/<paquete>.deps.
+    ( set +eo pipefail
+    find "$pkgdir" -type f -print0 | while IFS= read -r -d '' f; do
+        readelf -d "$f" 2>/dev/null | sed -n 's/.*Shared library: \[\(.*\)\]/\1/p'
+    done | sort -u | while read -r so; do
+        [ -n "$(find "$pkgdir" -name "$so" -print -quit)" ] && continue
+        own=$(xbps-query -o "/usr/lib/$so" 2>/dev/null | head -n1 | cut -d: -f1)
+        [ -n "$own" ] && xbps-uhelper getpkgname "$own"
+    done | sort -u > "/build/out/$n.deps" )
+done
+"""
+
+
+def containerfile(makedepends: list[str]) -> str:
+    return CONTAINERFILE.format(base=VOID_IMAGE, base_tools=" ".join(BASE_TOOLS),
+                                makedepends=" ".join(sorted(set(makedepends))))
+
+
+def image_tag(makedepends: list[str]) -> str:
+    """Cambia si cambia lo que se instala o cómo (el Containerfile entero)."""
+    h = hashlib.sha256(containerfile(makedepends).encode()).hexdigest()[:12]
+    return f"{BUILD_IMAGE}:{h}"
+
+
+def _image_fresh(r: Runner, tag: str) -> bool:
+    import time
+    try:
+        out = subprocess.run(["podman", "image", "inspect", "--format", "{{.Created.Unix}}", tag],
+                             capture_output=True, text=True, check=False)
+        created = int(out.stdout.strip()) if out.returncode == 0 else 0
+    except (OSError, ValueError):
+        return False
+    return created > 0 and time.time() - created < IMAGE_MAX_DAYS * 86400
+
+
+def ensure_image(r: Runner, work: Path, makedepends: list[str]) -> str:
+    """La imagen de Void con lo necesario para compilar (y bash), hecha con podman build."""
+    tag = image_tag(makedepends)
+    if not r.dry_run and _image_fresh(r, tag):
+        r.emit("line", f"Imagen de Void para compilar: {tag} (ya está)")
+        return tag
+    ctx = _fresh(work / "void" / "image")
+    (ctx / "Containerfile").write_text(containerfile(makedepends))
+    r.run(["podman", "build", "--pull=newer", "-t", tag, str(ctx)])
+    return tag
+
+
+def srcinfo_version(srcinfo: str) -> tuple[str, str]:
+    """(versión de xbps, arquitectura de xbps) del .SRCINFO de la receta ya preparada (con el
+    pkgver que acaba de calcular makepkg)."""
+    info: dict[str, str] = {}
+    for line in srcinfo.splitlines():
+        if line.startswith("\t") and " = " in line:
+            key, value = line.strip().split(" = ", 1)
+            info.setdefault(key, value)
+    ver = info.get("pkgver", "0").replace(":", ".").replace("_", ".").replace("-", ".")
+    if info.get("epoch"):
+        ver = f"{info['epoch']}.{ver}"
+    rel = "".join(c for c in info.get("pkgrel", "1").split(".")[0] if c.isdigit()) or "1"
+    return f"{ver}_{rel}", ("noarch" if info.get("arch") == "any" else "x86_64")
+
+
+def build_in_void(r: Runner, xbps: Path, work: Path, recipe: VoidRecipe, pkgdir: Path,
+                  descriptions: dict[str, str], out_dir: Path,
+                  image_deps: list[str] | None = None) -> list[Path]:
+    """Fuentes con makepkg -o aquí; prepare/build/package dentro de Void; xbps-create con lo que
+    sale. La caché de cargo se guarda entre builds (work/void/cargo)."""
+    if shutil.which("podman") is None:
+        raise BuildError(f"{recipe.dir.name} se compila dentro de Void y para eso hace falta podman "
+                         "(instala el paquete «podman»).")
+    tag = ensure_image(r, work, sorted(set(image_deps or recipe.makedepends)))
+    r.run(["makepkg", "-o", "--noprepare", "--nodeps"], cwd=pkgdir)
+    cargo = work / "void" / "cargo"
+    cargo.mkdir(parents=True, exist_ok=True)
+    (pkgdir / ".isobuilder-harness.sh").write_text(HARNESS)
+    r.run(["podman", "run", "--rm", "--network", "host",
+           # También en su ruta: makepkg deja en src/ enlaces a los ficheros de la receta y los
+           # clones de git apuntan (alternates) al repo de esa carpeta, con rutas absolutas.
+           "-v", f"{pkgdir}:/build", "-v", f"{pkgdir}:{pkgdir}",
+           "-v", f"{cargo}:/cargo", "-e", "CARGO_HOME=/cargo",
+           tag, "bash", "/build/.isobuilder-harness.sh"])
+    if r.dry_run:
+        return []
+    version, xarch = srcinfo_version(r.run(["makepkg", "--printsrcinfo"], cwd=pkgdir, capture=True))
+    out = []
+    for p in recipe.packages:
+        built = pkgdir / "out" / p.arch_name
+        if not built.is_dir():
+            raise BuildError(f"El PKGBUILD de {recipe.dir.name} no ha dado {p.arch_name}")
+        tree = _fresh(work / "void" / "pkg" / p.name)
+        shutil.copytree(built, tree, symlinks=True, dirs_exist_ok=True)
+        found = pkgdir / "out" / f"{p.arch_name}.deps"
+        seen = found.read_text().split() if found.is_file() else []
+        depends = list(dict.fromkeys([*p.depends, *seen]))
+        if seen:
+            r.emit("line", f"{p.name}: dependencias vistas en sus binarios: {' '.join(seen)}")
+        out.append(_create(r, xbps, tree, out_dir, f"{p.name}-{version}", xarch,
+                           descriptions.get(p.arch_name, ""), depends))
+    return out

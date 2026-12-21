@@ -163,8 +163,8 @@ def _own_programs(project: Project, r: Runner, xbps: Path, work: Path,
                        f"{own.VOID_FILE} en la carpeta de recetas); no va en la ISO")
     if not recipes:
         return [], []
-    compiled = [rec for rec in recipes if rec.arch_src]
-    if compiled and shutil.which("makepkg") is None and not r.dry_run:
+    compiled = [rec for rec in recipes if rec.arch_src and not rec.container]
+    if any(rec.arch_src for rec in recipes) and shutil.which("makepkg") is None and not r.dry_run:
         raise BuildError("Para meter tus programas en una ISO de Void hace falta makepkg (pacman): "
                          "se compilan con su receta de Arch y se reempaquetan para Void.")
     python = own.void_python(r, xbps)
@@ -172,6 +172,7 @@ def _own_programs(project: Project, r: Runner, xbps: Path, work: Path,
         raise BuildError(f"Void tiene Python {python} y este equipo {own.host_python()}: tus programas "
                          "se compilan con el Python de este equipo, así que no funcionarían en Void.")
     not_default = set(project.own_not_default_dirs())
+    image_deps = sorted({d for rec in recipes if rec.container for d in rec.makedepends})
     packages: list[Path] = []
     programs: list[arch_repo.OwnPackage] = []
     for rec in recipes:
@@ -185,10 +186,15 @@ def _own_programs(project: Project, r: Runner, xbps: Path, work: Path,
             info = arch_repo.srcinfo(rec.arch_src)
         except (OSError, subprocess.CalledProcessError) as exc:
             raise BuildError(f"El PKGBUILD de {rec.arch_src} tiene un error: {exc}") from exc
-        built = arch_repo.build_own_pkgbuild(r, arch_repo.prepare_own_pkg(work, rec.arch_src),
-                                             rec.arch_src)
-        packages += own.repackage(r, xbps, work, built, rec,
-                                  {i.name: i.description for i in info}, pkg_dir)
+        descriptions = {i.name: i.description for i in info}
+        if rec.container:
+            r.emit("line", f"{rec.arch_src.name}: se compila dentro de Void (podman), contra sus librerías")
+            packages += own.build_in_void(r, xbps, work, rec, arch_repo.prepare_own_pkg(work, rec.arch_src),
+                                          descriptions, pkg_dir, image_deps)
+        else:
+            built = arch_repo.build_own_pkgbuild(r, arch_repo.prepare_own_pkg(work, rec.arch_src),
+                                                 rec.arch_src)
+            packages += own.repackage(r, xbps, work, built, rec, descriptions, pkg_dir)
         if rec.arch_src not in chosen:
             continue                       # una librería que entra porque la necesita otro
         names = {p.arch_name: p.name for p in rec.packages}

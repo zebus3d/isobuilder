@@ -35,6 +35,19 @@ def is_private_recipe(path: Path) -> bool:
     return path.name in PRIVATE_RECIPES and not private_allowed()
 
 
+def is_void_only(path: Path) -> bool:
+    """Una receta de arch/ que solo está para las ISOs de Void (void/<receta>/void.toml con
+    «void_only = true»): en Arch ese programa ya está en los repos (y en el catálogo), y la
+    receta solo sirve para bajar sus fuentes y compilarlo dentro de Void."""
+    if path.parent.name != "arch":
+        return False
+    conf = path.parent.parent / "void" / path.name / "void.toml"
+    try:
+        return tomllib.loads(conf.read_text()).get("void_only") is True
+    except (OSError, tomllib.TOMLDecodeError):
+        return False
+
+
 class ProjectError(ValueError):
     pass
 
@@ -134,7 +147,7 @@ class Project:
 
     def own_pkgbuild_dirs(self) -> list[Path]:
         dirs = [(self.root / Path(d).expanduser()).resolve() for d in self.own_pkgbuilds]
-        return [d for d in dirs if not is_private_recipe(d)]
+        return [d for d in dirs if not is_private_recipe(d) and (self.is_void or not is_void_only(d))]
 
     def own_not_default_dirs(self) -> list[Path]:
         return [(self.root / Path(d).expanduser()).resolve() for d in self.own_not_default]
@@ -151,7 +164,8 @@ class Project:
         if (folder / "arch").is_dir():
             folder = folder / "arch"
         return sorted(d for d in folder.iterdir()
-                      if (d / "PKGBUILD").is_file() and not is_private_recipe(d))
+                      if (d / "PKGBUILD").is_file() and not is_private_recipe(d)
+                      and (self.is_void or not is_void_only(d)))
 
     def own_remote_key_path(self) -> Path | None:
         return (self.root / Path(self.own_remote_key).expanduser()).resolve() if self.own_remote_key else None
