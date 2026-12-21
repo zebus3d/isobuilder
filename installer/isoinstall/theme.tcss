@@ -437,12 +437,13 @@ OptionList#desktops:focus > .option-list--option-highlighted {
     height: 1fr;
 }
 
+/* Icono + el paso más largo («Preparar la instalación») + su tiempo, y los márgenes. */
 #steps-list {
-    width: 48;
+    width: 36;
     height: 1fr;
     border: none;
     background: $surface;
-    padding: 2 1;
+    padding: 1 1;
     scrollbar-size: 0 0;
 }
 
@@ -456,7 +457,7 @@ OptionList#desktops:focus > .option-list--option-highlighted {
 
 #install-main {
     width: 1fr;
-    padding: 2 4;
+    padding: 1 4;
 }
 
 #install-now {

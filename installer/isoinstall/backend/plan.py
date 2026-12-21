@@ -174,7 +174,7 @@ def reflector_conf(country: str) -> str:
 
 def _prepare_step(cfg: InstallConfig, repos: list[str]) -> Step:
     """En el sistema live: hora, mirrors, llavero y repos extra antes de descargar nada."""
-    step = Step("prepare", "Preparar el entorno de instalación")
+    step = Step("prepare", "Preparar la instalación")
     step.add(Cmd("timedatectl", "set-ntp", "true", check=False))
     # Con Internet ya, se miden los mirrors en ese momento (si el país tiene pocos, también los del
     # mundo) y la velocidad, que decide las descargas en paralelo; pacstrap copia la lista al

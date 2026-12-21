@@ -134,14 +134,14 @@ def build_void_plan(cfg: InstallConfig, hw: Hardware, profiles: dict[str, Deskto
         # dracut otra vez, con todo ya configurado (idioma y teclado de la consola), y los módulos
         # DKMS (NVIDIA…): solo el paquete del kernel, que es quien lanza esos hooks. El resto de
         # paquetes ya se configuraron al instalarse (con /dev, /proc y /sys montados).
-        Step("reconfigure", "Generar el arranque (dracut)").add(xchroot("sh", "-c", KERNEL_RECONFIGURE)),
+        Step("reconfigure", "Generar el arranque").add(xchroot("sh", "-c", KERNEL_RECONFIGURE)),
         boot,
         Step("services", "Activar servicios").add(*(_enable(s) for s in services)),
     ]
     if "flatpak" in packages:
         # Flathub baja por su cuenta (no usa xbps): se lanza en segundo plano en cuanto Flatpak está
         # instalado y va a la vez que el resto de pasos; al final se espera a que acabe.
-        steps.insert(2, Step("flatpak-start", "Flathub y sus apps (empezar)").add(
+        steps.insert(2, Step("flatpak-start", "Flathub (empezar)").add(
             WriteFile(FLATPAK_SCRIPT, flatpak_script(flatpaks), mode=0o755),
             WriteFile("/etc/rc.local", RC_LOCAL_RETRY, append=True),
             Cmd("touch", f"{TARGET}/etc/resolv.conf"),
