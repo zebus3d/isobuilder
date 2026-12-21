@@ -329,11 +329,12 @@ Button.-error {
 
 /* --- barra de navegación ------------------------------------------------------------------- */
 
-/* Como la cabecera: aire arriba y los botones, sobre su fondo, justo encima del pie de atajos. */
+/* Una línea, a ras: los botones sobre su fondo, justo encima del pie de atajos (con aire solo
+   arriba quedaban descompensados). */
 #nav {
     height: auto;
     background: $surface;
-    padding: 1 4 0 4;
+    padding: 0 4;
 }
 
 #nav > Button {
@@ -520,7 +521,7 @@ OptionList#desktops:focus > .option-list--option-highlighted {
 #install-actions {
     height: auto;
     background: $surface;
-    padding: 1 4 0 4;
+    padding: 0 4;
 }
 
 #install-actions > Button {
@@ -660,10 +661,6 @@ PartitionDialog, ShrinkDialog {
 
 .-short #topbar {
     height: 1;
-    padding-top: 0;
-}
-
-.-short #nav, .-short #install-actions {
     padding-top: 0;
 }
 
