@@ -23,6 +23,7 @@ import zipfile
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from ..project import is_private_recipe
 from ..runner import BuildError, Runner
 from . import localrepo
 
@@ -104,7 +105,7 @@ def plan(chosen: list[Path]) -> tuple[list[VoidRecipe], list[Path]]:
     available: dict[str, VoidRecipe] = {}
     for folder in sorted(folders):
         for d in sorted(folder.iterdir()):
-            if not (d / VOID_FILE).is_file():
+            if not (d / VOID_FILE).is_file() or is_private_recipe(d):
                 continue
             arch_src = d.parent.parent / "arch" / d.name
             rec = load_recipe(d, arch_src if (arch_src / "PKGBUILD").is_file() else None)

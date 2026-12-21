@@ -6,6 +6,7 @@ respecto a la carpeta del fichero TOML.
 
 from __future__ import annotations
 
+import getpass
 import re
 import time
 import tomllib
@@ -15,6 +16,23 @@ from pathlib import Path
 ID_RE = re.compile(r"^[a-z][a-z0-9-]{1,30}$")
 BASES = ("arch", "void")    # de qué distro sale la ISO (ver isoinstall/backend/distro.py)
 PKG_RE = re.compile(r"^[a-z0-9@._+-]+$")
+
+# Programas privados del autor: solo los ve (y solo van en sus ISOs) quien construye con su
+# usuario. Para el resto, el builder no los muestra ni los mete en la ISO aunque el distro.toml
+# los nombre, así que el instalador tampoco los ofrece. Incluye la librería que solo usa Forja.
+PRIVATE_RECIPES = frozenset({"forja", "wpsradar", "python-claude-agent-sdk"})
+PRIVATE_OWNERS = frozenset({"zebus", "zebus3d"})
+
+
+def private_allowed() -> bool:
+    try:
+        return getpass.getuser() in PRIVATE_OWNERS
+    except (KeyError, OSError):
+        return False
+
+
+def is_private_recipe(path: Path) -> bool:
+    return path.name in PRIVATE_RECIPES and not private_allowed()
 
 
 class ProjectError(ValueError):
@@ -115,7 +133,8 @@ class Project:
         return (self.root / self.catalog_file) if self.catalog_file else None
 
     def own_pkgbuild_dirs(self) -> list[Path]:
-        return [(self.root / Path(d).expanduser()).resolve() for d in self.own_pkgbuilds]
+        dirs = [(self.root / Path(d).expanduser()).resolve() for d in self.own_pkgbuilds]
+        return [d for d in dirs if not is_private_recipe(d)]
 
     def own_not_default_dirs(self) -> list[Path]:
         return [(self.root / Path(d).expanduser()).resolve() for d in self.own_not_default]
@@ -131,7 +150,8 @@ class Project:
             return []
         if (folder / "arch").is_dir():
             folder = folder / "arch"
-        return sorted(d for d in folder.iterdir() if (d / "PKGBUILD").is_file())
+        return sorted(d for d in folder.iterdir()
+                      if (d / "PKGBUILD").is_file() and not is_private_recipe(d))
 
     def own_remote_key_path(self) -> Path | None:
         return (self.root / Path(self.own_remote_key).expanduser()).resolve() if self.own_remote_key else None
