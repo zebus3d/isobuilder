@@ -1,8 +1,15 @@
 # isobuilder
 
-Constructor de ISOs de Arch Linux (y de **Void Linux**, ver más abajo) con **instalador propio en
-terminal** (Textual), al estilo del desaparecido Anarchy Linux pero con aspecto moderno: se maneja
-con ratón y teclado, en kitty.
+Crea la **ISO de tu propia distribución**, basada en **Arch Linux** o en **Void Linux**: tus
+programas, tu escritorio y tu configuración, ya puestos, con un **instalador propio en terminal**
+(Textual) al estilo del desaparecido Anarchy Linux, pero con aspecto moderno: se maneja con ratón y
+teclado, en kitty.
+
+**Por qué existe.** Tengo varios equipos y en todos uso los mismos programas con la misma
+configuración. Instalar cada uno a mano era repetir horas de trabajo: el sistema, los drivers, cada
+programa, los ajustes de Plasma, los atajos… Con mi propia ISO ya preconfigurada, instalar un equipo
+nuevo (o reinstalar uno) es arrancar del USB, contestar unas pocas preguntas y en unos minutos
+tenerlo todo como en los demás.
 
 ## Capturas
 
@@ -50,7 +57,13 @@ con ratón y teclado, en kitty.
     el mismo nombre sin heredar su configuración. Usuario `live` sin contraseña y con sudo.
 - **Instalador** (`isoinstall`). Atajos: Alt + la inicial de la acción (Alt+C continuar, Alt+A
   atrás, Alt+S salir). Asistente con:
-  - disco entero, **junto a Windows/otro Linux** o **manual** (cfdisk + asignar puntos de montaje);
+  - disco entero, **junto a Windows/otro Linux** o **manual**, con un editor de particiones propio:
+    crear, borrar, vaciar discos, asignar usos y **encoger** ntfs/ext4/btrfs moviendo solo su
+    final (nunca su principio, que obliga a copiar todos los datos). No se escribe nada hasta
+    confirmar en el resumen, y antes de escribir se comprueba que los discos y sus particiones
+    siguen como se leyeron (GParted, un USB enchufado…), que nada de lo que se borra o formatea
+    sigue en uso (montado, swap, LVM o cifrado abierto) y, antes de formatear, que el kernel ve la
+    tabla nueva. Si algo no cuadra, se para sin tocar nada más;
   - btrfs con subvolúmenes y **snapshots** (snapper + arrancar desde GRUB), ext4 o xfs;
   - GRUB (UEFI/BIOS, os-prober) o systemd-boot;
   - **los mejores drivers**: NVIDIA por generación (open / 580xx / 470xx / nouveau), híbridos,
@@ -97,7 +110,12 @@ ISO de Void Linux (glibc) con el mismo instalador. Si falta, la base es `arch`.
   `xbps-create`, con las dependencias de Void que dice `void/<receta>/void.toml` en la carpeta de
   recetas (las recetas de Arch, en `arch/`). Las librerías que no están en Void salen de su rueda
   de PyPI (`void.toml` con `pypi`, `version`, `wheel` y `sha256`) y entran solas si un programa
-  las necesita. Una receta sin `void.toml` no va en la ISO (se avisa). Ejemplo:
+  las necesita. Lo que se compila contra librerías del sistema (Rust o C++ con Qt, como mmd-viewer)
+  no se puede reempaquetar, porque el binario de Arch pide sus versiones (Qt 6.12; Void va por la
+  6.11): con `container = true` y `makedepends` en su `void.toml`, las fuentes se bajan con el
+  PKGBUILD y `prepare`/`build`/`package` se ejecutan dentro de un contenedor de Void (**podman**,
+  sin root), contra las librerías de Void. La imagen con las herramientas se rehace cada semana.
+  Una receta sin `void.toml` no va en la ISO (se avisa). Ejemplo:
   [zebus3d-packages](https://github.com/zebus3d/zebus3d-packages).
 - **Todavía no**: AUR, repo propio para actualizar los equipos instalados y GNOME/XFCE/Hyprland/i3.
   Si el proyecto los tiene, se avisa al construir y se ignoran.
