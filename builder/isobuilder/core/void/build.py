@@ -9,6 +9,7 @@ from __future__ import annotations
 import os
 import shutil
 import subprocess
+import sys
 from dataclasses import replace
 from pathlib import Path
 from typing import Callable
@@ -101,6 +102,8 @@ def build(project: Project, r: Runner, opts, helper_cmd: list[str],
     r.emit("line", "Paquetes del live: " + " ".join(live_pkgs))
 
     step(5)
+    if not opts.skip_iso:
+        _prefetch(r, xbps, work, repo_dir, args[args.index("-p") + 1].split())   # con lo que añade --fast
     if opts.skip_iso:
         r.emit("line", "Se omite void-mklive (--skip-iso).")
         return None
@@ -119,6 +122,32 @@ def build(project: Project, r: Runner, opts, helper_cmd: list[str],
     (output.parent / (output.name + ".sha256")).write_text(f"{digest}  {output.name}\n")
     r.emit("done", f"{output}  ({output.stat().st_size / 1024**3:.2f} GiB)")
     return output
+
+
+# Lo que mklive.sh añade por su cuenta a -p (PACKAGE_LIST, el sistema base, el kernel e
+# INITRAMFS_PKGS): también se baja antes.
+FASTLY = "https://repo-fastly.voidlinux.org"
+MKLIVE_EXTRA = ["jq", "base-system", "linux", "linux-base", "binutils", "xz", "device-mapper",
+                "dhclient", "dracut-network", "openresolv"]
+
+
+def _prefetch(r: Runner, xbps: Path, work: Path, repo_dir: Path, live_pkgs: list[str]) -> None:
+    """xbps (dentro de mklive) baja los paquetes de uno en uno; antes se bajan aquí, varios a la
+    vez y sin root, a su misma caché. Si falla, mklive baja lo que falte."""
+    root = work / "void" / "prefetch-root"
+    keys = tools.tools_dir(work) / "xbps" / "var" / "db" / "xbps" / "keys"
+    if not r.dry_run:
+        (root / "var/db/xbps").mkdir(parents=True, exist_ok=True)
+        if keys.is_dir():
+            shutil.copytree(keys, root / "var/db/xbps/keys", dirs_exist_ok=True)
+    # El índice, de Fastly (no de repo-default: responde 429 a las descargas en paralelo); los
+    # paquetes, de los mirrors más rápidos desde este equipo (--measure; solo se mide si hay
+    # bastante que bajar). Los ficheros son los mismos en todos los mirrors.
+    repos = [str(repo_dir), f"{FASTLY}/current", f"{FASTLY}/current/nonfree"]
+    r.run([sys.executable, "-m", "isoinstall.backend.void_prefetch", "--xbps", str(xbps / "xbps-install"),
+           "--root", str(root), "--cache", str(tools.tools_dir(work) / "xbps-cache"),
+           *[a for repo in repos for a in ("-R", repo)], "--measure", "--",
+           *dict.fromkeys([*live_pkgs, *MKLIVE_EXTRA])], env=localrepo.ARCH_ENV, check=False)
 
 
 def _own_programs(project: Project, r: Runner, xbps: Path, work: Path,

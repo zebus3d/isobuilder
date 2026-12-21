@@ -79,7 +79,16 @@ ISO de Void Linux (glibc) con el mismo instalador. Si falta, la base es `arch`.
 - El instalador usa `xbps-install`, `xchroot`, `xgenfstab`, `libc-locales`, dracut
   (`xbps-reconfigure -fa`) y servicios de **runit** (`/etc/runit/runsvdir/default`). Ofrece Plasma
   o ninguno, `linux` / `linux-lts` / `linux-mainline`, **solo GRUB** y **sin snapshots** (btrfs sí,
-  con subvolúmenes). zram con `zramen`. Los mirrors salen de una lista fija por país (sin medir).
+  con subvolúmenes). zram con `zramen`.
+- **Descargas**: xbps baja de uno en uno y no tiene opción para hacerlo en paralelo. Al instalar se
+  miden los mirrors del país y los tier 1 de Void (como en Arch: velocidad y rampa de conexiones;
+  `repo-default` no, porque responde 429 a las descargas en paralelo), y `void_prefetch.py` baja
+  los paquetes a la caché de xbps varios a la vez, repartidos entre los más rápidos. El sistema
+  instalado se queda con el mirror más rápido en `/etc/xbps.d`. El builder hace lo mismo antes de
+  void-mklive (y solo mide si hay bastante que bajar: los paquetes ya bajados se guardan en
+  `work/void-tools/xbps-cache`).
+- Forja, wpsradar (y la librería de Forja) solo aparecen si construye el usuario `zebus` o
+  `zebus3d`: para cualquier otro, el builder no los muestra ni los mete en la ISO.
 - NVIDIA: `nvidia` / `nvidia580` / `nvidia470` (del repo nonfree) o nouveau; Steam añade multilib.
 - **Catálogo**: cada programa puede llevar `void_packages`, `void_services` y `void_flatpak`. Lo que no
   tiene nombre en Void se ofrece desde Flathub (Discord…) o no se ofrece (Brave va solo como

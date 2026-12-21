@@ -4,7 +4,9 @@ Es el mismo recorrido que el de Arch (plan.py) y reutiliza lo que no depende de 
 usuarios, GRUB, ficheros del escritorio, Flathub, scripts), con las piezas de Void, como en el
 manual de Void («Installation via chroot»):
 
-  - paquetes: xbps-install -S -r /mnt -R <repos> (con las claves del live copiadas antes);
+  - paquetes: xbps-install -S -r /mnt -C /mnt/etc/xbps.d (con las claves del live copiadas antes,
+    los repos en el mirror más rápido medido al instalar y los paquetes ya bajados en paralelo:
+    void_mirrors.py y void_prefetch.py);
   - chroot: xchroot (xtools-minimal); fstab: xgenfstab -U;
   - idioma: /etc/default/libc-locales + xbps-reconfigure -f glibc-locales;
   - servicios: enlaces /etc/runit/runsvdir/default/<servicio> → /etc/sv/<servicio>;
@@ -79,9 +81,10 @@ def build_void_plan(cfg: InstallConfig, hw: Hardware, profiles: dict[str, Deskto
                if cfg.gpu_drivers else DriverPlan(packages=["linux-firmware"]))
     packages = _packages(cfg, hw, lay, desktop, sw_pkgs, drivers, multilib)
     services = _services(cfg, hw, desktop, sw_services, drivers, packages)
-    mirror = void_mirrors.mirror_for(cfg.mirror_country)
+    # Sin medir, Fastly (un CDN): el del país puede estar caído y aún no se ha probado.
+    mirror = void_mirrors.DEFAULT
 
-    system = _system_step(cfg, mirror, packages, desktop)
+    system = _system_step(cfg, packages, desktop)
     _desktop_files(system, cfg, hw.laptop, catalog.mime_defaults(selected), packages)
     if desktop.look_and_feel:
         system.add(WriteFile("/etc/xdg/kdeglobals", f"[KDE]\nLookAndFeelPackage={desktop.look_and_feel}\n"))
@@ -192,13 +195,23 @@ def _install_step(cfg: InstallConfig, mirror: str, multilib: bool, packages: lis
         step.add(WriteFile("/etc/xbps.d/10-isoinstall-kernel.conf", "ignorepkg=linux\n"))
     step.add(Cmd("mkdir", "-p", f"{TARGET}{LIVE_KEYS}", confdir),
              Cmd("cp", "-a", f"{LIVE_KEYS}/.", f"{TARGET}{LIVE_KEYS}/"))
-    repos: list[str] = []
-    if cfg.local_repo:
-        repos += ["-R", cfg.local_repo]
-    for url in void_mirrors.repo_urls(mirror, multilib):
-        repos += ["-R", url]
+    # Los repos van en el /etc/xbps.d del sistema nuevo (con ellos instala xbps-install y se queda
+    # el sistema): primero el mirror del país (o Fastly), por si la medición falla, y luego el más
+    # rápido medido aquí y ahora (void_mirrors.py; si ya se midió mientras se rellenaban las
+    # pantallas, no se repite).
+    for name, text in void_mirrors.repo_confs(mirror, multilib).items():
+        step.add(WriteFile(f"/etc/xbps.d/{name}", text))
+    country = [cfg.mirror_country] if cfg.mirror_country else []
+    step.add(Cmd("python3", "-m", "isoinstall.backend.void_mirrors", "live", "--reuse",
+                 "--conf", confdir, *(["--multilib"] if multilib else []), *country, check=False))
+    local = ["-R", cfg.local_repo] if cfg.local_repo else []
+    # xbps baja de uno en uno: antes, todo a su caché, varios a la vez y entre los mirrors rápidos.
+    step.add(Cmd("env", f"XBPS_ARCH={ARCH_TRIPLET}", "python3", "-m", "isoinstall.backend.void_prefetch",
+                 "--root", TARGET, "--cache", f"{TARGET}/var/cache/xbps", "-C", confdir, *local,
+                 "--measure", *(["--country", cfg.mirror_country] if cfg.mirror_country else []),
+                 "--", *packages, check=False))
     step.add(Cmd("env", f"XBPS_ARCH={ARCH_TRIPLET}", "xbps-install", "-S", "-y", "-r", TARGET,
-                 "-C", confdir, *repos, *packages))
+                 "-C", confdir, *local, *packages))
     return step
 
 
@@ -251,10 +264,9 @@ Current=breeze
 """
 
 
-def _system_step(cfg: InstallConfig, mirror: str, packages: list[str], desktop: DesktopProfile) -> Step:
+def _system_step(cfg: InstallConfig, packages: list[str], desktop: DesktopProfile) -> Step:
     step = Step("system", "Ajustes del sistema")
-    if mirror != void_mirrors.OFFICIAL:
-        step.add(xchroot("sh", "-c", void_mirrors.set_mirror_script(mirror)))
+    # El mirror ya está en /etc/xbps.d (lo dejó el paso de instalar los paquetes).
     if cfg.disk.swap == "zram":
         step.add(WriteFile("/etc/sv/zramen/conf", ZRAMEN_CONF),
                  WriteFile("/etc/sysctl.d/99-vm-zram-parameters.conf", ZRAM_SYSCTL))

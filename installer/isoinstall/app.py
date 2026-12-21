@@ -93,8 +93,7 @@ class IsoInstallApp(App):
         20-40 s); al instalar, el paso de preparar reutiliza la medición en vez de esperarla.
         Si luego se cambia de país, se lanza otra; si no se llega a medir, se mide al instalar."""
         country = self.cfg.mirror_country or ""
-        if self.cfg.base == "void":     # en Void no se miden (void_mirrors.py)
-            return
+        module = "void_mirrors" if self.cfg.base == "void" else "mirrors"
         if self.dry_run or not self.online or self._mirrors_for == country or os.geteuid() != 0:
             return
         import subprocess
@@ -103,7 +102,7 @@ class IsoInstallApp(App):
         self._mirrors_for = country
         try:
             with open("/tmp/isoinstall-mirrors-prefetch.log", "a") as log:
-                subprocess.Popen([sys.executable, "-m", "isoinstall.backend.mirrors", "live", "--reuse",
+                subprocess.Popen([sys.executable, "-m", f"isoinstall.backend.{module}", "live", "--reuse",
                                   *([country] if country else [])],
                                  stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
                                  start_new_session=True, env=child_env())

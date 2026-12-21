@@ -54,19 +54,32 @@ def test_no_arch_tools_anywhere():
     assert all(a[0] != "arch-chroot" for a in argvs(plan))
 
 
+def _xbps_confs(plan):
+    return {a.path: a.content for s in plan.steps for a in s.actions
+            if isinstance(a, WriteFile) and "-repository-" in a.path}
+
+
 def test_install_with_xbps_from_local_repo_and_mirror():
     plan = plan_of(cfg(mirror_country="Germany"))
     cmd = next(a for a in argvs(plan) if "xbps-install" in a)
     assert cmd[:2] == ("env", "XBPS_ARCH=x86_64")
     assert ("-r", "/mnt") == cmd[cmd.index("-r"):cmd.index("-r") + 2]
+    assert ("-C", "/mnt/etc/xbps.d") == cmd[cmd.index("-C"):cmd.index("-C") + 2]
     repos = [cmd[i + 1] for i, a in enumerate(cmd) if a == "-R"]
-    assert repos[0] == "/opt/midistro/repo"
-    assert "https://repo-de.voidlinux.org/current" in repos
-    assert "https://repo-de.voidlinux.org/current/nonfree" in repos
-    assert not any("multilib" in r for r in repos)            # nadie pidió Steam
+    assert repos == ["/opt/midistro/repo"]                    # los de internet, en /etc/xbps.d
+    confs = _xbps_confs(plan)
+    assert set(confs) == {"/etc/xbps.d/00-repository-main.conf", "/etc/xbps.d/10-repository-nonfree.conf"}
+    assert "repository=https://repo-fastly.voidlinux.org/current\n" in confs["/etc/xbps.d/00-repository-main.conf"]
+    # Antes de instalar: se miden los mirrors (escriben esos ficheros) y se baja en paralelo.
+    a = argvs(plan)
+    live = a.index(("python3", "-m", "isoinstall.backend.void_mirrors", "live", "--reuse",
+                    "--conf", "/mnt/etc/xbps.d", "Germany"))
+    pre = next(i for i, x in enumerate(a) if "isoinstall.backend.void_prefetch" in x)
+    assert live < pre < a.index(cmd)
+    assert ("--country", "Germany") == a[pre][a[pre].index("--country"):a[pre].index("--country") + 2]
     # Las claves del live van antes al disco nuevo (xbps no pregunta)
-    keys = next(i for i, a in enumerate(argvs(plan)) if a[:2] == ("cp", "-a"))
-    assert keys < argvs(plan).index(cmd)
+    keys = next(i for i, x in enumerate(a) if x[:2] == ("cp", "-a"))
+    assert keys < pre
     assert "base-system" in plan.packages and "linux" in plan.packages
 
 
@@ -127,8 +140,8 @@ def test_void_drivers():
 
 def test_steam_turns_on_multilib():
     plan = plan_of(cfg(software=["steam"]))
-    cmd = next(a for a in argvs(plan) if "xbps-install" in a)
-    assert any(r.endswith("/current/multilib/nonfree") for r in cmd)
+    assert "/etc/xbps.d/10-repository-multilib-nonfree.conf" in _xbps_confs(plan)
+    assert any("--multilib" in x for x in argvs(plan) if "isoinstall.backend.void_mirrors" in x)
     assert {"void-repo-multilib", "void-repo-multilib-nonfree", "nvidia-libs-32bit"} <= set(plan.packages)
 
 

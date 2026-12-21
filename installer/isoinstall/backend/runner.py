@@ -79,7 +79,9 @@ class Executor:
     # --- interno -----------------------------------------------------------------------------
 
     def _emit(self, event: Event) -> None:
-        if event.kind in ("step-start", "command", "failed"):
+        if event.kind == "step-start":       # con la hora: así se ve cuánto tarda cada paso
+            self._write_log(f"[{event.kind} {time.strftime('%H:%M:%S')}] {event.text}")
+        elif event.kind in ("command", "failed"):
             self._write_log(f"[{event.kind}] {event.text}")
         self.on_event(event)
 
