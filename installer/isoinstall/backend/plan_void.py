@@ -53,6 +53,33 @@ RC_LOCAL_RETRY = (
     f"[ -e {FLATPAK_DONE} ] || ({FLATPAK_SCRIPT} >/var/log/isoinstall-flatpak.log 2>&1 &)\n")
 
 
+PSEUDO_FS = ("dev", "proc", "sys")
+# El paquete del kernel de verdad (linux6.18…; «linux» es un metapaquete sin hooks). Si no se
+# encuentra, todo, como antes.
+KERNEL_RECONFIGURE = (
+    "k=$(xbps-query -l | awk '{print $2}' | grep -E '^linux[0-9]+\\.[0-9]+-[0-9]' | sed 's/-[^-]*$//'); "
+    'if [ -n "$k" ]; then xbps-reconfigure -f $k; else xbps-reconfigure -fa; fi')
+FLATPAK_BG_LOG = "/tmp/isoinstall-flatpak.log"
+FLATPAK_BG_RC = "/tmp/isoinstall-flatpak.rc"
+FLATPAK_BG_PID = "/tmp/isoinstall-flatpak.pid"
+# Espera a que acabe, enseñando su salida según llega (tail --pid sale cuando el proceso termina).
+FLATPAK_WAIT = (f'while [ ! -s {FLATPAK_BG_PID} ]; do sleep 1; done; '
+                f'tail -n +1 -f --pid="$(cat {FLATPAK_BG_PID})" {FLATPAK_BG_LOG}; '
+                f'while [ ! -e {FLATPAK_BG_RC} ]; do sleep 1; done; exit "$(cat {FLATPAK_BG_RC})"')
+
+
+def flatpak_background_cmd() -> str:
+    """En su propio espacio de montajes (unshare -m): monta el resolv.conf del live (DNS) sin
+    pisarse con los xchroot de los otros pasos, que montan y desmontan el suyo en el mismo sitio;
+    al acabar, su montaje desaparece solo. setsid -f y la salida a ficheros: el instalador no se
+    queda esperando."""
+    inner = (f"echo \\$\\$ > {FLATPAK_BG_PID}; "
+             f"unshare -m sh -c 'mount --bind /etc/resolv.conf {TARGET}/etc/resolv.conf && "
+             f"exec chroot {TARGET} {FLATPAK_SCRIPT}' > {FLATPAK_BG_LOG} 2>&1; "
+             f"echo \\$? > {FLATPAK_BG_RC}")
+    return f"setsid -f sh -c \"{inner}\" </dev/null >/dev/null 2>&1"
+
+
 def xchroot(*argv: str, **kw) -> Cmd:
     """Comando dentro del sistema instalado (xchroot monta /dev, /proc, /sys y resolv.conf)."""
     return Cmd("xchroot", TARGET, *argv, **kw)
@@ -102,17 +129,24 @@ def build_void_plan(cfg: InstallConfig, hw: Hardware, profiles: dict[str, Deskto
         _locale_step(cfg),
         _users_step(cfg, ch=xchroot),
         system,
-        # dracut (initramfs con el teclado, NVIDIA fuera de nouveau…) y el menú de GRUB, con
-        # todo ya configurado.
-        Step("reconfigure", "Generar el arranque (dracut)").add(xchroot("xbps-reconfigure", "-fa")),
+        # dracut otra vez, con todo ya configurado (idioma y teclado de la consola), y los módulos
+        # DKMS (NVIDIA…): solo el paquete del kernel, que es quien lanza esos hooks. El resto de
+        # paquetes ya se configuraron al instalarse (con /dev, /proc y /sys montados).
+        Step("reconfigure", "Generar el arranque (dracut)").add(xchroot("sh", "-c", KERNEL_RECONFIGURE)),
         boot,
         Step("services", "Activar servicios").add(*(_enable(s) for s in services)),
     ]
     if "flatpak" in packages:
-        steps.append(Step("flatpak", "Flathub y sus apps").add(
+        # Flathub baja por su cuenta (no usa xbps): se lanza en segundo plano en cuanto Flatpak está
+        # instalado y va a la vez que el resto de pasos; al final se espera a que acabe.
+        steps.insert(2, Step("flatpak-start", "Flathub y sus apps (empezar)").add(
             WriteFile(FLATPAK_SCRIPT, flatpak_script(flatpaks), mode=0o755),
             WriteFile("/etc/rc.local", RC_LOCAL_RETRY, append=True),
-            xchroot(FLATPAK_SCRIPT, check=False)))
+            Cmd("touch", f"{TARGET}/etc/resolv.conf"),
+            Cmd("rm", "-f", FLATPAK_BG_RC, FLATPAK_BG_LOG, FLATPAK_BG_PID),
+            Cmd("sh", "-c", flatpak_background_cmd())))
+        steps.append(Step("flatpak", "Flathub y sus apps").add(
+            Cmd("sh", "-c", FLATPAK_WAIT, check=False)))
     if post_scripts:
         steps.append(_post_step(post_scripts, ch=xchroot))
     steps.append(Step("finish", "Terminar").add(Cmd("find", f"{TARGET}/var/cache/xbps", "-mindepth", "1",
@@ -210,6 +244,13 @@ def _install_step(cfg: InstallConfig, mirror: str, multilib: bool, packages: lis
                  "--root", TARGET, "--cache", f"{TARGET}/var/cache/xbps", "-C", confdir, *local,
                  "--measure", *(["--country", cfg.mirror_country] if cfg.mirror_country else []),
                  "--", *packages, check=False))
+    # /dev, /proc y /sys montados en el disco nuevo, como hace void-mklive: sin ellos, el dracut que
+    # lanza el kernel al instalarse avisa «/dev is not mounted» y hace un initramfs genérico (y
+    # más lento). Se quedan hasta el «umount -R» del final; rslave: desmontarlos no toca los del live.
+    step.add(Cmd("mkdir", "-p", *(f"{TARGET}/{d}" for d in PSEUDO_FS)))
+    for d in PSEUDO_FS:
+        step.add(Cmd("mount", "--rbind", f"/{d}", f"{TARGET}/{d}"),
+                 Cmd("mount", "--make-rslave", f"{TARGET}/{d}"))
     step.add(Cmd("env", f"XBPS_ARCH={ARCH_TRIPLET}", "xbps-install", "-S", "-y", "-r", TARGET,
                  "-C", confdir, *local, *packages))
     return step

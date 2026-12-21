@@ -100,7 +100,14 @@ def test_locale_dracut_and_grub():
     flat = [" ".join(a) for a in argvs(plan)]
     assert any("libc-locales" in f and "es_PY" in f for f in flat)
     assert "xchroot /mnt xbps-reconfigure -f glibc-locales" in flat
-    assert "xchroot /mnt xbps-reconfigure -fa" in flat
+    # Solo el paquete del kernel (dracut y DKMS), no los 1000 paquetes otra vez.
+    assert not any(f.endswith("xbps-reconfigure -fa") for f in flat)
+    assert any(f.startswith("xchroot /mnt sh -c k=$(xbps-query -l") for f in flat)
+    # /dev, /proc y /sys montados antes de xbps-install (el dracut del kernel los necesita).
+    xbps = next(i for i, f in enumerate(flat) if f.startswith("env XBPS_ARCH=x86_64 xbps-install"))
+    for d in ("dev", "proc", "sys"):
+        i = flat.index(f"mount --rbind /{d} /mnt/{d}")
+        assert i < xbps and flat[i + 1] == f"mount --make-rslave /mnt/{d}"
     assert "xgenfstab -U /mnt" in flat
     order = [s.key for s in plan.steps]
     assert order.index("reconfigure") < order.index("bootloader")
@@ -162,10 +169,22 @@ def test_vm_guest_services():
 
 def test_flatpak_retries_from_rc_local():
     plan = plan_of(cfg(software=["discord"]))          # Discord en Void: desde Flathub
-    fl = step(plan, "flatpak")
-    rc = next(a for a in fl.actions if isinstance(a, WriteFile) and a.path == "/etc/rc.local")
+    start = step(plan, "flatpak-start")
+    rc = next(a for a in start.actions if isinstance(a, WriteFile) and a.path == "/etc/rc.local")
     assert rc.append and "flatpak-apps.sh" in rc.content
     assert "flatpak" in plan.packages
+
+
+def test_flatpak_runs_in_the_background():
+    """Flathub empieza justo tras instalar los paquetes y se espera al final, antes de desmontar."""
+    plan = plan_of(cfg(software=["discord"]))
+    order = [s.key for s in plan.steps]
+    assert order.index("packages") + 1 == order.index("flatpak-start")
+    assert order.index("reconfigure") < order.index("flatpak") < order.index("finish")
+    launch = step(plan, "flatpak-start").actions[-1].argv[-1]
+    assert launch.startswith("setsid -f ") and launch.endswith("</dev/null >/dev/null 2>&1")
+    assert "unshare -m" in launch and "\\$\\$" in launch          # el pid, del sh de dentro
+    assert not step(plan, "flatpak").actions[0].check
 
 
 def test_catalog_for_void():
