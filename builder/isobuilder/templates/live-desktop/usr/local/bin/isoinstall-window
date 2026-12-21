@@ -10,7 +10,7 @@ pgrep -x isoinstall >/dev/null && exit 0
 # centrada en la zona útil de la pantalla principal (la pantalla menos el panel de Plasma); la
 # coloca KWin con un script, que conoce la zona útil exacta (clientArea) esté donde esté el panel.
 # Aquí solo se elige la letra: 11 pt, o 10 si a 11 no caben las 45 filas en la pantalla.
-# Celda de JetBrains Mono: unos 9×20 px lógicos a 11 pt y 8×18 a 10 pt.
+# Celda de Fira Code (como la de JetBrains Mono): unos 9×20 px lógicos a 11 pt y 8×18 a 10 pt.
 cols=154 rows=45
 font=$(kscreen-doctor -j 2>/dev/null | python3 -c '
 import json, sys

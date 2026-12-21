@@ -172,18 +172,25 @@ Select, Input {
     max-width: 96;
 }
 
-/* Campos de una sola línea: fondo sutil y una raya de acento a la izquierda al enfocar. */
+/* Campos de una sola línea: un fondo que se distinga del de la pantalla y una raya de acento a la
+   izquierda al enfocar. El texto de ejemplo, más apagado y en cursiva que las etiquetas, para que
+   no parezca algo ya escrito. */
 Input {
     height: 1;
     border: none;
     padding: 0 2;
-    background: $surface;
+    background: $panel;
 }
 
 Input:focus {
-    background: $panel;
+    background: $panel-lighten-1;
     border-left: outer $primary;
     padding: 0 2 0 1;
+}
+
+Input > .input--placeholder {
+    color: $foreground 35%;
+    text-style: italic;
 }
 
 Select {
@@ -194,11 +201,11 @@ SelectCurrent {
     height: 1;
     border: none;
     padding: 0 2;
-    background: $surface;
+    background: $panel;
 }
 
 Select:focus > SelectCurrent {
-    background: $panel;
+    background: $panel-lighten-1;
     border-left: outer $primary;
     padding: 0 2 0 1;
 }
@@ -241,6 +248,45 @@ RadioSet:focus {
    solo se ve con el foco, como cursor. */
 RadioSet:blur > RadioButton.-selected > .toggle--label {
     background: transparent;
+}
+
+/* Casillas: vacía y gris sin marcar; verde con la ✓ oscura al marcar. Con la ✓ gris de Textual, lo
+   desmarcado y lo marcado apenas se distinguían. Lo mismo en las listas de casillas (Software). */
+ToggleButton > .toggle--button {
+    color: $panel-lighten-2;
+    background: $panel-lighten-2;
+    text-style: not dim;
+}
+
+ToggleButton.-on > .toggle--button {
+    color: $background;
+    background: $success;
+    text-style: bold not dim;
+}
+
+/* Opciones (una sola): el punto, verde y solo en la elegida, sobre la misma caja gris. */
+RadioButton > .toggle--button {
+    color: $panel-lighten-2;
+    background: $panel-lighten-2;
+}
+
+RadioButton.-on > .toggle--button {
+    color: $success;
+    background: $panel-lighten-2;
+    text-style: bold not dim;
+}
+
+SelectionList > .selection-list--button,
+SelectionList > .selection-list--button-highlighted {
+    color: $panel-lighten-2;
+    background: $panel-lighten-2;
+}
+
+SelectionList > .selection-list--button-selected,
+SelectionList > .selection-list--button-selected-highlighted {
+    color: $background;
+    background: $success;
+    text-style: bold;
 }
 
 /* Botones finos: una línea, sin bisel. */

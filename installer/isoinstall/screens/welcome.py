@@ -73,6 +73,7 @@ class WelcomeStep(StepPanel):
         keys.add_column(no_wrap=True, justify="right")
         keys.add_column()
         for key, what in KEYS:
-            keys.add_row(Text(f" {key} ", style="reverse"), what)
+            # Como en el pie: la tecla en el color de acento, sin cajas.
+            keys.add_row(Text(key, style=f"bold {self.app.current_theme.primary}"), what)
         keys.add_row("", Text("El ratón también funciona.", style="italic"))
         self.query_one("#welcome-keys", Static).update(keys)

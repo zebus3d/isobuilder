@@ -4,7 +4,7 @@ from textual.app import ComposeResult
 from textual.widgets import OptionList, Static
 from textual.widgets.option_list import Option
 
-from .base import StepPanel
+from .base import StepPanel, name_and_description, name_column
 
 
 class DesktopStep(StepPanel):
@@ -30,7 +30,8 @@ class DesktopStep(StepPanel):
         """«●» para el elegido (que además lleva fondo del color principal) y «○» para el resto."""
         prof = self.state.profiles[pid]
         mark = "[b]●[/b]" if chosen else "[dim]○[/dim]"
-        return f"{mark} [b]{prof.name}[/b]\n  [dim]{prof.description}[/dim]\n"
+        width = name_column(p.name for p in self.state.profiles.values())
+        return f"{mark} {name_and_description(prof.name, prof.description, width)}"
 
     def on_option_list_option_highlighted(self, event: OptionList.OptionHighlighted) -> None:
         ol = event.option_list

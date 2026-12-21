@@ -8,7 +8,7 @@ from textual.widgets import Button, Collapsible, Input, SelectionList, Static
 from textual.widgets.selection_list import Selection
 
 from ..backend import distro
-from .base import StepPanel, field_label
+from .base import StepPanel, field_label, name_and_description, name_column
 
 PKG_NAME = re.compile(r"^[a-z0-9@._+-]+$")
 
@@ -28,7 +28,9 @@ class SoftwareStep(StepPanel):
                 if cat.id == "own":
                     yield Static("Hechos para esta distro. Ninguno es obligatorio: deja marcados "
                                  "solo los que quieras.", classes="step-help")
-                yield SelectionList(*(Selection(f"[b]{i.name}[/b]  [dim]{i.description}[/dim]", i.id)
+                # Cada sección (su propio recuadro) con su columna de descripciones.
+                width = name_column((i.name for i in cat.items), cap=24)
+                yield SelectionList(*(Selection(name_and_description(i.name, i.description, width), i.id)
                                       for i in cat.items), id=f"sel-{cat.id}", classes="catalog")
         yield field_label("Otros paquetes (separados por espacios)",
                           "Nombres exactos de los repositorios oficiales, p. ej.: htop neovim")

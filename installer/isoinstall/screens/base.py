@@ -48,3 +48,20 @@ def field_label(text: str, help_text: str = "") -> Static:
     if help_text:
         label.tooltip = help_text
     return label
+
+
+def name_column(names, cap: int = 26) -> int:
+    """Ancho de la columna de nombres de una lista «nombre  descripción»: todas las descripciones
+    empiezan en la misma columna, y así se separan sin líneas en blanco. Un nombre más largo que
+    el tope solo empuja su propia descripción."""
+    from rich.cells import cell_len
+    return min(cap, max((cell_len(n) for n in names), default=0)) + 2
+
+
+def name_and_description(name: str, description: str, width: int) -> str:
+    """Una línea en markup: el nombre en negrita, rellenado hasta width, y la descripción apagada."""
+    from rich.cells import cell_len
+    from rich.markup import escape
+    pad = " " * max(2, width - cell_len(name))
+    return f"[b]{escape(name)}[/b]{pad}[dim]{escape(description)}[/dim]"
+

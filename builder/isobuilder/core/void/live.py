@@ -27,14 +27,11 @@ from ..project import Project
 # Lo que necesita el live para el instalador (como LIVE_PACKAGES de Arch, con nombres de Void).
 LIVE_PACKAGES = [
     "isoinstall", "zsh", "cage", "kitty", "kitty-terminfo", "foot", "foot-terminfo",
-    "python3-textual", "mesa-dri", "font-hack-ttf", "nerd-fonts-symbols-ttf", "noto-fonts-ttf",
+    "python3-textual", "mesa-dri", "font-firacode", "nerd-fonts-symbols-ttf", "noto-fonts-ttf",
     "noto-fonts-emoji", "terminus-font", "kbd", "xtools-minimal", "gptfdisk", "parted",
     "btrfs-progs", "xfsprogs", "pciutils", "dosfstools", "e2fsprogs", "ntfs-3g", "exfatprogs",
     "iwd", "dbus", "elogind", "polkit", "curl",
 ]
-# La letra de kitty y foot: JetBrains Mono Nerd Font no está suelta en Void (nerd-fonts-ttf las
-# trae todas: 7,7 GB). Hack, y los símbolos Nerd aparte.
-ARCH_FONT, VOID_FONT = "JetBrainsMono Nerd Font", "Hack"
 # Modo «live con escritorio»: lo justo para Plasma, Dolphin, GParted y Kate.
 LIVE_DESKTOP_PACKAGES = [
     "plasma-desktop", "kscreen", "breeze", "breeze-gtk", "polkit-kde-agent", "xdg-desktop-portal-kde",
@@ -112,9 +109,6 @@ def prepare_include(project: Project, repo_dir: Path, catalog_src: Path | None,
         _overlay_templates(inc, project, "live-desktop", {"@BROWSER_DESKTOP@": browser_desktop})
         _voidify_desktop(inc)
         _live_mimeapps(inc, {HTTP_MIME: browser_desktop, "x-scheme-handler/https": browser_desktop})
-    for f in (inc / "etc/xdg/kitty/kitty.conf", inc / "root/.config/foot/foot.ini"):
-        if f.is_file():
-            f.write_text(f.read_text().replace(ARCH_FONT, VOID_FONT))
     _zlogin(inc / "root/.zlogin")
     conf = inc / "etc/sv/agetty-tty1/conf"
     conf.parent.mkdir(parents=True, exist_ok=True)
