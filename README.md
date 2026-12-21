@@ -39,15 +39,15 @@ de tu distro y los programas que elegiste en el builder. Capturas en modo prueba
 
 | 1. Bienvenida y tu equipo | 4. Dónde instalar (junto a Windows) |
 |---|---|
-| ![Bienvenida](docs/capturas/instalador-bienvenida.png?v=2) | ![Disco](docs/capturas/instalador-disco.png?v=2) |
+| ![Bienvenida](docs/capturas/instalador-bienvenida.png?v=3) | ![Disco](docs/capturas/instalador-disco.png?v=3) |
 
 | 6. Elegir el escritorio (Plasma, GNOME…) | 7. Elegir los programas |
 |---|---|
-| ![Escritorio](docs/capturas/instalador-escritorio.png?v=2) | ![Programas](docs/capturas/instalador-programas.png?v=2) |
+| ![Escritorio](docs/capturas/instalador-escritorio.png?v=3) | ![Programas](docs/capturas/instalador-programas.png?v=3) |
 
 | 9. Resumen antes de instalar | Instalación terminada |
 |---|---|
-| ![Resumen](docs/capturas/instalador-resumen.png?v=2) | ![Instalando](docs/capturas/instalador-instalando.png?v=2) |
+| ![Resumen](docs/capturas/instalador-resumen.png?v=3) | ![Instalando](docs/capturas/instalador-instalando.png?v=3) |
 
 ## Qué hace
 
