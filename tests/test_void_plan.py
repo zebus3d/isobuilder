@@ -252,3 +252,20 @@ def test_installed_system_details_found_in_vm():
     assert ("xchroot", "/mnt", "touch", "/home/ana/.zshrc") in users
     assert ("xchroot", "/mnt", "chown", "ana:", "/home/ana/.zshrc") in users
     assert not any("zshrc" in " ".join(a) for a in argvs(plan_of(cfg(shell="bash"))))
+
+
+def test_starship_y_fastfetch_en_void():
+    plan = plan_of()
+    files = {a.path: a for s in plan.steps for a in s.actions if isinstance(a, WriteFile)}
+    assert "starship" in plan.packages and "fastfetch" in plan.packages
+    # La bash de Void no lee /etc/bash.bashrc: lee /etc/bash/bashrc, que carga bashrc.d/*.sh
+    assert "/etc/bash.bashrc" not in files
+    sh = files["/etc/bash/bashrc.d/starship.sh"]
+    assert "starship init bash" in sh.content and not sh.append
+    # fastfetch sin la tira de colores
+    ff = files["/etc/xdg/fastfetch/config.jsonc"].content
+    assert '//"colors"' in ff and '"memory"' in ff
+
+
+def test_base_devel_como_en_arch():
+    assert "base-devel" in plan_of().packages

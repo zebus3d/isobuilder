@@ -22,7 +22,7 @@ from .mirrors import mirror_args  # noqa: F401 - antes vivía aquí; las pruebas
 AUR_HELPER = "yay-bin"
 
 BASE_PACKAGES = [
-    "base", "base-devel", "linux-firmware", "networkmanager", "sudo", "nano", "vim",
+    "base", "base-devel", "linux-firmware", "networkmanager", "sudo", "vim",
     "man-db", "man-pages", "bash-completion", "git", "reflector", "pacman-contrib",
     "dosfstools", "e2fsprogs", "ntfs-3g", "exfatprogs", "zram-generator", "terminus-font",
 ]
@@ -337,6 +337,17 @@ def starship_config() -> str:
     return next((f.read_text() for f in STARSHIP_FILES if f.is_file()), "")
 
 
+# fastfetch lee /etc/xdg/fastfetch/config.jsonc si el usuario no tiene la suya. Igual que con
+# Starship: la de la distro (fastfetch.jsonc junto a distro.toml) o la del instalador.
+FASTFETCH_SYSTEM = "/etc/xdg/fastfetch/config.jsonc"
+FASTFETCH_FILES = [Path("/etc/isoinstall/fastfetch.jsonc"),
+                   Path(__file__).resolve().parent.parent / "fastfetch.jsonc"]
+
+
+def fastfetch_config() -> str:
+    return next((f.read_text() for f in FASTFETCH_FILES if f.is_file()), "")
+
+
 def remote_repo_actions(repo: dict) -> list:
     """El repo por internet de los programas propios en el sistema instalado: su clave en el
     llavero de pacman (firmada en local, como hace EndeavourOS con la suya) y su sección en
@@ -382,9 +393,10 @@ def _system_step(cfg: InstallConfig, repos: list[str], drivers: DriverPlan, lapt
 
 
 def _desktop_files(step: Step, cfg: InstallConfig, laptop: bool, mime: dict[str, str],
-                   packages: list[str] | None) -> None:
+                   packages: list[str] | None, bashrc: str = "/etc/bash.bashrc") -> None:
     """Lo del escritorio que no depende de la base: touchpad, lanzadores ocultos, aplicaciones
-    por defecto y el prompt de Starship."""
+    por defecto, el prompt de Starship y la configuración de fastfetch. bashrc: dónde se activa
+    Starship en bash (Void no lee /etc/bash.bashrc, sino /etc/bash/bashrc.d/*.sh)."""
     if laptop:
         step.add(WriteFile("/etc/X11/xorg.conf.d/30-touchpad.conf", TOUCHPAD_XORG))
     if cfg.desktop != "none":
@@ -395,14 +407,19 @@ def _desktop_files(step: Step, cfg: InstallConfig, laptop: bool, mime: dict[str,
         step.add(WriteFile("/etc/xdg/mimeapps.list", "[Default Applications]\n"
                            + "".join(f"{k}={v}\n" for k, v in mime.items())))
     if "starship" in (packages or []):
-        shells = {"/etc/bash.bashrc": True, "/etc/zsh/zshrc": "zsh" in packages,
-                  "/etc/fish/conf.d/starship.fish": "fish" in packages}
-        for path, wanted in shells.items():
+        shells = {"/etc/bash.bashrc": (True, bashrc), "/etc/zsh/zshrc": ("zsh" in packages, None),
+                  "/etc/fish/conf.d/starship.fish": ("fish" in packages, None)}
+        for key, (wanted, path) in shells.items():
+            path = path or key
             if wanted:
-                step.add(WriteFile(path, STARSHIP_INIT[path], append=path.endswith("rc")))
+                step.add(WriteFile(path, STARSHIP_INIT[key], append=path.endswith("rc")))
         config = starship_config()
         if config:
             step.add(WriteFile(STARSHIP_SYSTEM, config))
+    if "fastfetch" in (packages or []):
+        config = fastfetch_config()
+        if config:
+            step.add(WriteFile(FASTFETCH_SYSTEM, config))
 
 
 def _bootloader_step(cfg: InstallConfig, hw: Hardware, lay: Layout, kernel_params: list[str],

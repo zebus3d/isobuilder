@@ -35,8 +35,9 @@ RUNSVDIR = "/etc/runit/runsvdir/default"
 
 # base-system ya trae runit-void, dhcpcd, wpa_supplicant, el kernel (paquete «linux») y su firmware.
 BASE_PACKAGES = [
-    "base-system", "void-repo-nonfree", "xtools-minimal", "dracut", "NetworkManager", "dbus",
-    "chrony", "sudo", "nano", "vim", "man-pages", "mdocml", "bash-completion", "git", "curl",
+    # base-devel (gcc, make, pkg-config…), como en Arch: compilar algo no debería pedir nada más.
+    "base-system", "base-devel", "void-repo-nonfree", "xtools-minimal", "dracut", "NetworkManager", "dbus",
+    "chrony", "sudo", "vim", "man-pages", "mdocml", "bash-completion", "git", "curl",
     "dosfstools", "e2fsprogs", "ntfs-3g", "exfatprogs", "terminus-font",
 ]
 SHELL_PACKAGES = {"bash": [], "zsh": ["zsh", "zsh-completions"], "fish": ["fish-shell"]}
@@ -112,7 +113,8 @@ def build_void_plan(cfg: InstallConfig, hw: Hardware, profiles: dict[str, Deskto
     mirror = void_mirrors.DEFAULT
 
     system = _system_step(cfg, packages, desktop)
-    _desktop_files(system, cfg, hw.laptop, catalog.mime_defaults(selected), packages)
+    _desktop_files(system, cfg, hw.laptop, catalog.mime_defaults(selected), packages,
+                   bashrc="/etc/bash/bashrc.d/starship.sh")
     if desktop.look_and_feel:
         system.add(WriteFile("/etc/xdg/kdeglobals", f"[KDE]\nLookAndFeelPackage={desktop.look_and_feel}\n"))
 

@@ -24,7 +24,7 @@ TEMPLATES = Path(__file__).resolve().parent.parent / "templates"
 # Lo que necesita el entorno live para el instalador (además de lo que trae releng).
 LIVE_PACKAGES = [
     "isoinstall", "cage", "kitty", "kitty-terminfo", "foot", "foot-terminfo", "python-textual",
-    "mesa", "ttf-jetbrains-mono-nerd", "noto-fonts", "noto-fonts-emoji", "terminus-font",
+    "mesa", "ttf-fira-code", "ttf-nerd-fonts-symbols-mono", "noto-fonts", "noto-fonts-emoji", "terminus-font",
     "xfsprogs", "pciutils", "dosfstools", "e2fsprogs", "ntfs-3g", "exfatprogs",
 ]
 # Modo «live con escritorio»: lo justo para Plasma, Dolphin con «Abrir como administrador»
@@ -365,8 +365,10 @@ def _installer_data(air: Path, p: Project, catalog_src: Path | None, plasma_prof
         offered = catalog_to_toml(load_catalog(catalog_src).offered().for_base(p.base))
         (etc / "catalog.toml").write_text(own_category(offered, own_programs, p.name))
     # El prompt de la distro: starship.toml junto a distro.toml. Sin él, el instalador usa el suyo.
-    if (p.root / "starship.toml").is_file():
-        shutil.copy2(p.root / "starship.toml", etc / "starship.toml")
+    # Lo mismo con la configuración de fastfetch (fastfetch.jsonc).
+    for name in ("starship.toml", "fastfetch.jsonc"):
+        if (p.root / name).is_file():
+            shutil.copy2(p.root / name, etc / name)
     if plasma_profile:
         prof = etc / "profiles"
         prof.mkdir(exist_ok=True)

@@ -115,6 +115,12 @@ void_packages = ["qbittorrent"]
 default = true
 
 [[category.item]]
+id = "amule"
+name = "aMule"
+description = "Descargas de las redes eD2k y Kad, como eMule"
+packages = ["amule"]
+
+[[category.item]]
 id = "thunderbird"
 name = "Thunderbird"
 description = "Correo y calendario"
@@ -162,6 +168,14 @@ name = "KCalc"
 description = "Calculadora"
 packages = ["kcalc"]
 void_packages = ["kcalc"]
+default = true
+
+[[category.item]]
+id = "7zip"
+name = "7-Zip"
+description = "Comprimir y descomprimir .7z, .zip, .rar y más (también lo usa Ark)"
+packages = ["7zip"]
+void_packages = ["7zip"]
 default = true
 
 [[category.item]]
@@ -215,6 +229,13 @@ void_packages = ["neovim"]
 default = true
 
 [[category.item]]
+id = "nano"
+name = "nano"
+description = "Editor de texto sencillo para la terminal (los atajos salen abajo)"
+packages = ["nano"]
+void_packages = ["nano"]
+
+[[category.item]]
 id = "nettools"
 name = "curl"
 description = "Descargar archivos desde la terminal"
@@ -235,7 +256,12 @@ name = "Nmap"
 description = "Explorar la red y ver qué puertos tiene abiertos cada equipo"
 packages = ["nmap"]
 void_packages = ["nmap"]
-default = true
+
+[[category.item]]
+id = "etherape"
+name = "EtherApe"
+description = "Ver en un gráfico con quién habla tu equipo por la red"
+packages = ["etherape"]
 
 [[category.item]]
 id = "github-cli"

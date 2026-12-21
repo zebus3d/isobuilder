@@ -268,7 +268,9 @@ def test_yay_only_when_something_comes_from_aur():
 
 def test_default_software_and_starship():
     plan = build_plan(cfg(), hw(), PROFILES, CATALOG)
-    for pkg in ("discord", "telegram-desktop", "keepassxc", "fastfetch", "neovim", "nmap", "curl",
+    for pkg in ("nmap", "etherape", "nano"):              # en el catálogo, pero desmarcados
+        assert pkg not in plan.packages, pkg
+    for pkg in ("discord", "telegram-desktop", "keepassxc", "fastfetch", "neovim", "curl",
                 "qbittorrent", "brave-bin", "firewalld", "starship", "dolphin", "plasma-meta",
                 "krita", "gparted", "xorg-xhost", "vlc", "vlc-plugins-all"):
         assert pkg in plan.packages, pkg
@@ -533,3 +535,11 @@ def test_remote_repo_in_installed_system():
     assert conf and conf[0].append and "[zebus3d]" in conf[0].content
     assert "Server = https://example.org/x86_64" in conf[0].content
     assert not [a for a in argvs(build_plan(cfg(), hw(), PROFILES, CATALOG)) if "pacman-key" in a]
+
+
+def test_fastfetch_sin_colores_y_starship_en_arch():
+    plan = build_plan(cfg(), hw(), PROFILES, CATALOG)
+    files = {a.path: a for s in plan.steps for a in s.actions if isinstance(a, WriteFile)}
+    assert files["/etc/bash.bashrc"].append
+    ff = files["/etc/xdg/fastfetch/config.jsonc"].content
+    assert '//"colors"' in ff and '"memory"' in ff
