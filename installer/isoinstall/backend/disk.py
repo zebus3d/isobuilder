@@ -5,8 +5,11 @@ from __future__ import annotations
 import uuid
 from dataclasses import dataclass, field
 
-from .actions import TARGET, Cmd, Step
+import json
+
+from .actions import TARGET, Cmd, Guard, Step
 from .config import InstallConfig
+from . import guard
 from .hardware import GIB, Hardware, partition_path
 
 ESP_SIZE = "+1G"
@@ -42,7 +45,14 @@ def esp_mountpoint(cfg: InstallConfig) -> str:
 def build_disk_step(cfg: InstallConfig, hw: Hardware, label: str = "root") -> tuple[Step, Layout]:
     step = Step("disk", "Preparar el disco")
     mode = cfg.disk.mode
+    devices = _touched_disks(cfg)
+    disks = [d for d in hw.disks if d.path in devices]
+    # Lo primero: que los discos sigan siendo los que se leyeron (ver backend/guard.py).
+    step.add(Guard("same-disks", guard.snapshot(disks),
+                   "los discos y sus particiones siguen como se leyeron"))
     _release(step, cfg, hw)
+    step.add(Guard("not-busy", json.dumps(_busy_targets(cfg, hw)),
+                   "nada de lo que se va a borrar o formatear sigue en uso"))
     if mode == "auto":
         layout = _auto(step, cfg, hw, label)
     elif mode == "alongside":
@@ -54,16 +64,49 @@ def build_disk_step(cfg: InstallConfig, hw: Hardware, label: str = "root") -> tu
     return step, layout
 
 
+def _touched_disks(cfg: InstallConfig) -> set[str]:
+    """Los discos en los que se escribe algo (tabla o formato)."""
+    d = cfg.disk
+    if d.mode != "manual":
+        return {d.device}
+    from .hardware import partition_disk
+    return set(d.wipe) | {n.device for n in d.create} | {s.device for s in d.shrink} | \
+        {partition_disk(p) for p in d.delete} | {partition_disk(a.path) for a in d.partitions}
+
+
+def _busy_targets(cfg: InstallConfig, hw: Hardware) -> dict:
+    """Lo que no puede seguir en uso al empezar a escribir: discos enteros que se vacían y
+    particiones que se borran, se encogen o se formatean."""
+    d = cfg.disk
+    if d.mode == "auto":
+        return {"disks": [d.device], "parts": []}
+    if d.mode == "alongside":
+        return {"disks": [], "parts": []}       # solo se crea en el hueco libre
+    created = {n.path for n in d.create}
+    parts = list(d.delete) + [s.path for s in d.shrink] + \
+        [a.path for a in d.partitions if a.format and a.path not in created]
+    return {"disks": list(d.wipe), "parts": parts}
+
+
+def _kernel_guard(step: Step, parts: dict[str, list[tuple[int, str]]]) -> None:
+    """Tras cambiar la tabla: el kernel ve esas particiones donde la tabla dice."""
+    if any(parts.values()):
+        step.add(Guard("kernel-sees", json.dumps(parts),
+                       "el kernel ve las particiones nuevas donde dice la tabla"))
+
+
+def _clear_old_signatures(step: Step, paths: list[str]) -> None:
+    """En una partición recién creada puede quedar la firma de lo que hubo antes en ese sitio
+    (un LUKS, un btrfs, un RAID…) y confundir a blkid y al arranque. Se borran antes de formatear."""
+    for path in paths:
+        step.add(Cmd("wipefs", "-a", path, destructive=True))
+
+
 def _release(step: Step, cfg: InstallConfig, hw: Hardware) -> None:
     """Suelta lo que el live tenga en uso de los discos que se van a tocar (montajes y swap):
-    si no, sgdisk o mkfs fallarían a medias con «device busy»."""
-    d = cfg.disk
-    if d.mode == "manual":
-        devices = set(d.wipe) | {n.device for n in d.create} | {s.device for s in d.shrink} | \
-            {dk.path for dk in hw.disks for p in dk.partitions
-             if p.path in d.delete or any(a.path == p.path and a.format for a in d.partitions)}
-    else:
-        devices = {d.device}
+    si no, sgdisk o mkfs fallarían a medias con «device busy». Si algo no se suelta, lo para la
+    comprobación «not-busy» que va justo después."""
+    devices = _touched_disks(cfg)
     for disk in hw.disks:
         if disk.path not in devices:
             continue
@@ -98,6 +141,8 @@ def _auto(step: Step, cfg: InstallConfig, hw: Hardware, label: str) -> Layout:
                  dev, destructive=True),
              Cmd("partprobe", dev, check=False),
              Cmd("udevadm", "settle"))
+    _kernel_guard(step, {dev: [(1, partition_path(dev, 1)), (2, lay.root)]})
+    _clear_old_signatures(step, [partition_path(dev, 1), lay.root])
     if lay.esp:
         step.add(Cmd("mkfs.fat", "-F", "32", "-n", "EFI", lay.esp, destructive=True))
     _format_root(step, cfg, lay, label)
@@ -136,6 +181,8 @@ def _alongside(step: Step, cfg: InstallConfig, hw: Hardware, label: str) -> Layo
                  f"-u{num}:{root_uuid}", dev, destructive=True),
              Cmd("partprobe", dev, check=False),
              Cmd("udevadm", "settle"))
+    _kernel_guard(step, {dev: [(num, lay.root)]})
+    _clear_old_signatures(step, [lay.root])
     _format_root(step, cfg, lay, label)
     _mount_root(step, cfg, lay)
     step.add(Cmd("mount", "--mkdir", "-o", "fmask=0077,dmask=0077", lay.esp, TARGET + lay.esp_mount))
@@ -176,6 +223,14 @@ def _table_changes(step: Step, cfg: InstallConfig, hw: Hardware) -> None:
                  Cmd("sgdisk", "--zap-all", dev, destructive=True),
                  Cmd("sgdisk", "-o", dev, destructive=True))
         touched.append(dev)
+    # Crear o borrar con sgdisk en un disco MBR lo convertiría a GPT (y Windows en modo BIOS no
+    # arrancaría): solo en GPT, en vacío o en lo que se vacía. La interfaz ya no lo deja; esto
+    # es por si acaso.
+    for dev in {n.device for n in d.create} | {dk.path for dk in hw.disks for p in dk.partitions
+                                               if p.path in d.delete}:
+        disk = hw.disk(dev)
+        if disk is not None and disk.table not in ("gpt", "") and dev not in d.wipe:
+            raise PlanError(f"{dev} usa MBR: para crear o borrar particiones hay que vaciarlo antes.")
     for path in d.delete:
         disk, part = next(((dk, p) for dk in hw.disks for p in dk.partitions if p.path == path),
                           (None, None))
@@ -194,6 +249,17 @@ def _table_changes(step: Step, cfg: InstallConfig, hw: Hardware) -> None:
         step.add(Cmd("partprobe", dev, check=False))
     if touched:
         step.add(Cmd("udevadm", "settle"))
+    # Las que se van a formatear o montar, en los discos cuya tabla ha cambiado.
+    used = {a.path for a in d.partitions}
+    numbers = {p.path: (dk.path, p.number) for dk in hw.disks for p in dk.partitions} | \
+        {n.path: (n.device, n.number) for n in d.create}
+    check: dict[str, list[tuple[int, str]]] = {}
+    for path in sorted(used):
+        dev, num = numbers.get(path, ("", 0))
+        if dev in touched:
+            check.setdefault(dev, []).append((num, path))
+    _kernel_guard(step, check)
+    _clear_old_signatures(step, [n.path for n in d.create])
 
 
 def _manual(step: Step, cfg: InstallConfig, hw: Hardware) -> Layout:

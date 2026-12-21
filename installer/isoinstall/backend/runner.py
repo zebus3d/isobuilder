@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
 
-from .actions import TARGET, Cmd, Step, WriteFile
+from .actions import TARGET, Cmd, Guard, Step, WriteFile
 
 LOG_PATH = Path("/tmp/isoinstall.log")
 # Carpeta que contiene el paquete isoinstall (/usr/lib/isoinstall en la ISO). Solo el lanzador
@@ -99,8 +99,21 @@ class Executor:
             return
         if isinstance(action, WriteFile):
             self._write_file(action)
+        elif isinstance(action, Guard):
+            self._guard(step, action)
         elif isinstance(action, Cmd):
             self._run_cmd(step, action)
+
+    def _guard(self, step: Step, g: Guard) -> None:
+        from . import guard
+        try:
+            guard.run(g.kind, g.payload)
+        except guard.GuardFailed as exc:
+            lines = str(exc).splitlines()
+            for line in lines:
+                self._line(step, line)
+            raise StepFailed(step, g, 1, lines) from exc
+        self._line(step, "  bien")
 
     def _write_file(self, wf: WriteFile) -> None:
         path = Path(self.target + wf.path)

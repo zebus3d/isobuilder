@@ -85,6 +85,12 @@ def partition_path(device: str, number: int) -> str:
     return f"{device}{sep}{number}"
 
 
+def partition_disk(path: str) -> str:
+    """/dev/sda2 → /dev/sda ; /dev/nvme0n1p2 → /dev/nvme0n1 (lo contrario de partition_path)."""
+    base = path.rstrip("0123456789")
+    return base[:-1] if base.endswith("p") and base[-2:-1].isdigit() else base
+
+
 def human_size(n: int) -> str:
     for unit in ("B", "KiB", "MiB", "GiB", "TiB"):
         if n < 1024 or unit == "TiB":

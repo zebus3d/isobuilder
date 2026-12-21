@@ -69,7 +69,21 @@ class WriteFile:
         return f"{verb} {TARGET}{self.path} ({len(self.content.splitlines())} líneas)"
 
 
-Action = Cmd | WriteFile
+@dataclass(frozen=True)
+class Guard:
+    """Una comprobación de seguridad que hace el propio instalador (backend/guard.py): si algo no
+    está como se esperaba, la instalación se para ahí. `payload` es JSON, para que el plan siga
+    siendo solo datos."""
+
+    kind: str
+    payload: str
+    what: str = ""
+
+    def display(self) -> str:
+        return f"comprobar: {self.what or self.kind}"
+
+
+Action = Cmd | WriteFile | Guard
 
 
 @dataclass
