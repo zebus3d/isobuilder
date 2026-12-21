@@ -13,7 +13,13 @@ tenerlo todo como en los demás.
 
 ## Capturas
 
-**Builder**: preparar la distro en cinco pasos, con lo que verá quien la instale.
+Son dos programas distintos: el **builder**, que usas tú en tu equipo para crear la ISO, y el
+**instalador**, que es lo que ve quien arranca esa ISO para instalar tu distro.
+
+### El builder: crear la ISO de tu distro
+
+Ventana de escritorio (PySide6) en tu equipo. Preparas la distro en cinco pasos y al final sale la
+ISO, con lo que verá quien la instale.
 
 | Inicio: ponerle nombre a la distro nueva | 1. Tu distro |
 |---|---|
@@ -23,7 +29,13 @@ tenerlo todo como en los demás.
 |---|---|
 | ![Programas](docs/capturas/builder-programas.png) | ![Crear la ISO](docs/capturas/builder-crear-iso.png) |
 
-**Instalador**: en terminal (kitty), con ratón y teclado. Capturas en modo prueba (`isoinstall --demo`).
+---
+
+### El instalador: lo que ve quien arranca tu ISO
+
+En terminal (kitty, a pantalla completa) y dentro de la ISO, con ratón y teclado. Lleva el nombre
+de tu distro y los programas que elegiste en el builder. Capturas en modo prueba
+(`isoinstall --demo`), que no toca ningún disco.
 
 | 1. Bienvenida y tu equipo | 4. Dónde instalar (junto a Windows) |
 |---|---|
