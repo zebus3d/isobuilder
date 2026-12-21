@@ -108,14 +108,24 @@ def bar(segs: list[Segment], width: int, new_color: str = "") -> Text:
     return out
 
 
-def legend(segs: list[Segment], new_color: str = "") -> Text:
+def legend(segs: list[Segment], new_color: str = "", width: int = 64) -> Text:
+    """«■ nombre tamaño» de cada trozo. Se parte en líneas solo ENTRE trozos (al ancho de la
+    barra): si lo partiera la terminal, el tamaño podía quedar solo en la línea siguiente."""
     out = Text()
-    for i, s in enumerate(segs):
-        if i:
+    used = 0
+    for s in segs:
+        item = Text()
+        item.append("■ ", style=new_color if s.kind == NEW and new_color else STYLE[s.kind])
+        item.append(s.label, style="bold" if s.kind == NEW else "")
+        item.append(f" {human_size(s.size)}", style="dim")
+        if used and used + 3 + item.cell_len > width:
+            out.append("\n")
+            used = 0
+        elif used:
             out.append("   ")
-        out.append("■ ", style=new_color if s.kind == NEW and new_color else STYLE[s.kind])
-        out.append(s.label, style="bold" if s.kind == NEW else "")
-        out.append(f"\u00a0{human_size(s.size)}", style="dim")   # no se come el espacio
+            used += 3
+        out.append_text(item)
+        used += item.cell_len
     return out
 
 
@@ -127,10 +137,10 @@ def picture(disk: Disk, mode: str, distro: str, root_size_gib: int = 0, width: i
     t.add_column()
     now = current(disk)
     t.add_row("Ahora", bar(now, width))
-    t.add_row("", legend(now))
+    t.add_row("", legend(now, width=width))
     if mode != "manual":
         later = after(disk, mode, distro, root_size_gib)
         t.add_row("", "")
         t.add_row("Después", bar(later, width, new_color))
-        t.add_row("", legend(later, new_color))
+        t.add_row("", legend(later, new_color, width=width))
     return t

@@ -7,11 +7,12 @@ Screen {
 
 /* --- cabecera ------------------------------------------------------------------------------ */
 
+/* Dos líneas: aire arriba y el texto; se separa del resto por su fondo, sin raya. Más alta
+   quitaba sitio al contenido; de una sola línea quedaba apretada. */
 #topbar {
-    height: 3;
+    height: 2;
     background: $surface;
-    padding: 1 2 0 2;       /* 1 de aire + 1 de texto + 1 de línea inferior */
-    border-bottom: solid $panel;
+    padding: 1 2 0 2;
 }
 
 #topbar-title {
@@ -78,7 +79,7 @@ Screen {
 }
 
 .step {
-    padding: 2 0 2 0;
+    padding: 1 0 1 0;
     scrollbar-size-vertical: 1;
     scrollbar-color: $panel;
     scrollbar-background: $background;
@@ -92,7 +93,7 @@ Screen {
 .step-title {
     text-style: bold;
     color: $foreground;
-    padding-bottom: 1;
+    padding-bottom: 0;
     border-bottom: solid $panel;
     margin-bottom: 1;
     max-width: 96;
@@ -250,11 +251,11 @@ RadioSet:blur > RadioButton.-selected > .toggle--label {
     background: transparent;
 }
 
-/* Casillas: vacía y gris sin marcar; verde con la ✓ oscura al marcar. Con la ✓ gris de Textual, lo
-   desmarcado y lo marcado apenas se distinguían. Lo mismo en las listas de casillas (Software). */
+/* Casillas: sin marcar, la ✓ oscura sobre gris (se ve que es una casilla); marcada, fondo verde
+   con la ✓ oscura, que se distingue de un vistazo. Lo mismo en las listas (Software). */
 ToggleButton > .toggle--button {
-    color: $panel-lighten-2;
-    background: $panel-lighten-2;
+    color: $panel-darken-2;
+    background: $panel;
     text-style: not dim;
 }
 
@@ -264,22 +265,24 @@ ToggleButton.-on > .toggle--button {
     text-style: bold not dim;
 }
 
-/* Opciones (una sola): el punto, verde y solo en la elegida, sobre la misma caja gris. */
+/* Opciones (una sola): sin caja (las cajas de opciones seguidas se juntan en una barra); un punto
+   gris en cada opción y verde en la elegida. */
 RadioButton > .toggle--button {
-    color: $panel-lighten-2;
-    background: $panel-lighten-2;
+    color: $foreground 35%;
+    background: transparent;
+    text-style: not dim;
 }
 
 RadioButton.-on > .toggle--button {
     color: $success;
-    background: $panel-lighten-2;
+    background: transparent;
     text-style: bold not dim;
 }
 
 SelectionList > .selection-list--button,
 SelectionList > .selection-list--button-highlighted {
-    color: $panel-lighten-2;
-    background: $panel-lighten-2;
+    color: $panel-darken-2;
+    background: $panel;
 }
 
 SelectionList > .selection-list--button-selected,
@@ -326,11 +329,11 @@ Button.-error {
 
 /* --- barra de navegación ------------------------------------------------------------------- */
 
+/* Como la cabecera: aire arriba y los botones, sobre su fondo, justo encima del pie de atajos. */
 #nav {
     height: auto;
     background: $surface;
-    padding: 1 4;
-    border-top: solid $panel;
+    padding: 1 4 0 4;
 }
 
 #nav > Button {
@@ -517,8 +520,7 @@ OptionList#desktops:focus > .option-list--option-highlighted {
 #install-actions {
     height: auto;
     background: $surface;
-    padding: 1 4;
-    border-top: solid $panel;
+    padding: 1 4 0 4;
 }
 
 #install-actions > Button {
@@ -657,17 +659,12 @@ PartitionDialog, ShrinkDialog {
 }
 
 .-short #topbar {
-    height: 2;
+    height: 1;
     padding-top: 0;
 }
 
 .-short #nav, .-short #install-actions {
     padding-top: 0;
-    padding-bottom: 0;
-}
-
-.-short .step-title {
-    padding-bottom: 0;
 }
 
 #part-guide {
