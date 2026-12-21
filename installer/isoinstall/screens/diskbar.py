@@ -104,7 +104,7 @@ def bar(segs: list[Segment], width: int, new_color: str = "") -> Text:
     out = Text()
     for s, n in zip(segs, cols):
         color = new_color if s.kind == NEW and new_color else STYLE[s.kind]
-        out.append("▆" * n if s.kind == FREE else "█" * n, style=color)
+        out.append("█" * n, style=color)   # el libre, por su color; más bajo hacía un escalón
     return out
 
 

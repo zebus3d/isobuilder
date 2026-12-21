@@ -369,7 +369,7 @@ class PartitionEditor(Vertical):
         cols = columns([r.size for r in self.rows], width)
         line, mark = Text(), Text()
         for r, n in zip(self.rows, cols):
-            line.append(("▆" if r.kind == "free" else "█") * n, style=region_color(r, primary))
+            line.append("█" * n, style=region_color(r, primary))
             chosen = self.selected is not None and r.key == self.selected.key
             mark.append(("▔" if chosen else " ") * n, style=primary)
         head = Text.assemble((disk.model or disk.path, "bold"), "  ",
