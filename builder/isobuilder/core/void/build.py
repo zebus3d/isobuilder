@@ -17,7 +17,7 @@ from typing import Callable
 import isoinstall
 from isoinstall.backend.catalog import BUILTIN_FILE as DEFAULT_CATALOG
 
-from .. import localrepo as arch_repo
+from .. import localrepo as arch_repo, theme
 from ..project import Project
 from ..runner import BuildError, Runner
 from . import live, localrepo, own, tools
@@ -65,6 +65,11 @@ def build(project: Project, r: Runner, opts, helper_cmd: list[str],
     packages = [localrepo.create_package(r, xbps, tree, pkg_dir, "isoinstall", version,
                                          f"Instalador en terminal (Textual) de {project.name}",
                                          localrepo.ISOINSTALL_DEPENDS)]
+    if project.has_theme:
+        name = theme.package_name(project)
+        tree = theme.prepare_tree(project, work / "void" / "pkg" / name)
+        packages.append(localrepo.create_package(r, xbps, tree, pkg_dir, name, version,
+                                                 f"Tema de Plasma de {project.name}", theme.depends(project)))
     plasma_profile = False
     if project.plasma_capture:
         if (project.plasma_dir / "skel").is_dir():

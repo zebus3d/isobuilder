@@ -136,6 +136,23 @@ ISO de Void Linux (glibc) con el mismo instalador. Si falta, la base es `arch`.
 - En el live, el usuario `live` lo crea el initramfs de void-mklive al arrancar; el autologin de tty1 es
   `/etc/sv/agetty-tty1/conf` y Plasma arranca con `dbus-run-session`.
 
+## El tema de la distro
+
+Con `[theme]` en `distro.toml`, la distro lleva su propio tema global de Plasma, para todos los usuarios
+y también en la sesión live. Lo que quede vacío es Brisa oscuro:
+
+```toml
+[theme]
+colors = "theme/Mio.colors"                 # esquema de colores
+icons = "~/.local/share/icons/haptic-dark"   # carpeta de un tema de iconos
+cursors = "~/.icons/Bibata-Modern-Ice"      # carpeta de un tema de punteros
+decoration = "~/github/kde-themes/aurorae/DarkOne"   # carpeta de una decoración Aurorae
+borders = "None"                            # bordes de ventana: None, Tiny, Normal, Large…
+```
+
+Las rutas son relativas al proyecto, absolutas o con `~`. El color de acento de Plasma no va dentro
+del `.colors`: si usas uno, hay que darle el esquema ya teñido.
+
 ## Uso rápido
 
 ```bash

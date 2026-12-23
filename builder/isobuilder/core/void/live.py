@@ -22,6 +22,7 @@ from isoinstall.backend.catalog import parse_catalog
 
 from ..profile import (DESKTOP_EXEC_FILES, DESKTOP_PARAM, EXEC_FILES, HTTP_MIME, LIVE_USER,
                        _installer_data, _live_mimeapps, _overlay_templates, _zlogin)
+from .. import theme
 from ..project import Project
 
 # Lo que necesita el live para el instalador (como LIVE_PACKAGES de Arch, con nombres de Void).
@@ -106,7 +107,8 @@ def prepare_include(project: Project, repo_dir: Path, catalog_src: Path | None,
     _overlay_templates(inc, project, "airootfs")
     (inc / "etc/vconsole.conf").unlink(missing_ok=True)   # en Void, el teclado va por -k
     if desktop:
-        _overlay_templates(inc, project, "live-desktop", {"@BROWSER_DESKTOP@": browser_desktop})
+        _overlay_templates(inc, project, "live-desktop", {"@BROWSER_DESKTOP@": browser_desktop,
+                                                      "@LOOK_AND_FEEL@": theme.theme_id(project)})
         _voidify_desktop(inc)
         _live_mimeapps(inc, {HTTP_MIME: browser_desktop, "x-scheme-handler/https": browser_desktop})
     _zlogin(inc / "root/.zlogin")
@@ -129,6 +131,7 @@ def prepare_include(project: Project, repo_dir: Path, catalog_src: Path | None,
     if desktop:
         packages += LIVE_DESKTOP_PACKAGES + browser_pkgs
         packages += [f"{project.id}-plasma-config"] if plasma_profile else []
+        packages += [theme.package_name(project)] if project.has_theme else []
         services += LIVE_DESKTOP_SERVICES
     packages += project.live_packages
     services += project.services_live

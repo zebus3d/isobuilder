@@ -62,6 +62,10 @@ def make_id(name: str) -> str:
     return out if ID_RE.match(out) else "midistro"
 
 
+# Los de KWin (BorderSize).
+BORDER_SIZES = ("None", "NoSides", "Tiny", "Normal", "Large", "VeryLarge", "Huge", "VeryHuge", "Oversized")
+
+
 @dataclass
 class Project:
     path: Path                              # el .toml
@@ -88,6 +92,13 @@ class Project:
 
     plasma_capture: bool = False
     plasma_profile_name: str = ""
+
+    # El tema de la distro, a partir de Brisa oscuro (ver theme.py). Vacío = lo de Brisa.
+    theme_colors: str = ""                  # un esquema de colores (.colors)
+    theme_icons: str = ""                   # carpeta de un tema de iconos
+    theme_cursors: str = ""                 # carpeta de un tema de punteros
+    theme_decoration: str = ""              # carpeta de una decoración de ventanas Aurorae
+    theme_borders: str = ""                 # bordes de ventana: None, Tiny, Normal…
 
     catalog_file: str = ""                  # relativo al proyecto; vacío = el de ejemplo
     post_install_scripts: list[str] = field(default_factory=list)
@@ -133,6 +144,32 @@ class Project:
     @property
     def plasma_dir(self) -> Path:
         return self.root / "plasma"
+
+    @property
+    def has_theme(self) -> bool:
+        return any((self.theme_colors, self.theme_icons, self.theme_cursors, self.theme_decoration,
+                    self.theme_borders))
+
+    def theme_path(self, key: str) -> Path | None:
+        """`key`: colors, icons, cursors o decoration."""
+        value = getattr(self, f"theme_{key}")
+        return (self.root / Path(value).expanduser()).resolve() if value else None
+
+    def _theme_errors(self) -> list[str]:
+        errors = []
+        colors, cursors, deco = (self.theme_path(k) for k in ("colors", "cursors", "decoration"))
+        if colors and not (colors.is_file() and colors.suffix == ".colors"):
+            errors.append(f"theme.colors: no es un esquema de colores (.colors): {colors}")
+        icons = self.theme_path("icons")
+        if icons and not (icons / "index.theme").is_file():
+            errors.append(f"theme.icons: no es un tema de iconos (falta index.theme): {icons}")
+        if cursors and not (cursors / "cursors").is_dir():
+            errors.append(f"theme.cursors: no es un tema de punteros (falta cursors/): {cursors}")
+        if deco and not (deco / f"{deco.name}rc").is_file():
+            errors.append(f"theme.decoration: no es una decoración Aurorae (falta {deco.name}rc): {deco}")
+        if self.theme_borders and self.theme_borders not in BORDER_SIZES:
+            errors.append(f"theme.borders: «{self.theme_borders}» no vale; usa {', '.join(BORDER_SIZES)}.")
+        return errors
 
     @property
     def iso_version(self) -> str:
@@ -184,6 +221,7 @@ class Project:
         bad = [p for p in self.live_packages + self.aur_packages if not PKG_RE.match(p)]
         if bad:
             errors.append(f"Nombres de paquete no válidos: {', '.join(bad)}")
+        errors += self._theme_errors()
         cat = self.catalog_path()
         if cat and not cat.is_file():
             errors.append(f"No existe el catálogo {cat}")
@@ -220,7 +258,7 @@ def load_project(path: str | Path) -> Project:
         raise ProjectError(f"{path.name}: TOML no válido: {exc}") from exc
 
     d, live, inst = data.get("distro", {}), data.get("live", {}), data.get("installer", {})
-    aur, plasma = data.get("aur", {}), data.get("plasma", {})
+    aur, plasma, theme = data.get("aur", {}), data.get("plasma", {}), data.get("theme", {})
     p = Project(
         path=path,
         base=str(d.get("base", "arch")),
@@ -240,6 +278,11 @@ def load_project(path: str | Path) -> Project:
         nvidia_legacy=bool(aur.get("nvidia_legacy", True)),
         plasma_capture=bool(plasma.get("capture", False)),
         plasma_profile_name=plasma.get("profile_name", ""),
+        theme_colors=str(theme.get("colors", "")),
+        theme_icons=str(theme.get("icons", "")),
+        theme_cursors=str(theme.get("cursors", "")),
+        theme_decoration=str(theme.get("decoration", "")),
+        theme_borders=str(theme.get("borders", "")),
         catalog_file=data.get("catalog", {}).get("file", ""),
         post_install_scripts=list(data.get("post_install", {}).get("scripts", [])),
         own_pkgbuilds=list(data.get("own", {}).get("pkgbuilds", [])),
@@ -290,6 +333,13 @@ nvidia_legacy = true        # incluir drivers NVIDIA 580xx y 470xx para gráfica
 [plasma]
 capture = false             # true: ofrecer lo capturado con: isobuilder capture-plasma {file}
 profile_name = "{name} Plasma"
+
+[theme]                     # aspecto de Plasma para todos: lo que dejes vacío, de Brisa oscuro
+colors = ""                 # un esquema de colores, p. ej. ~/.local/share/color-schemes/Mio.colors
+icons = ""                  # carpeta de un tema de iconos
+cursors = ""                # carpeta de un tema de punteros
+decoration = ""             # carpeta de una decoración de ventanas Aurorae
+borders = ""                # bordes de ventana: None, Tiny, Normal, Large…
 
 [catalog]
 file = "catalog.toml"       # el software que el usuario elige al instalar

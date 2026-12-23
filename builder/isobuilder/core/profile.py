@@ -13,10 +13,12 @@ import tomllib
 from pathlib import Path
 
 from isoinstall.backend.catalog import load_catalog, parse_catalog
+from isoinstall.backend.desktop import builtin_dir
 
+from . import theme
 from .project import Project
 from .runner import BuildError
-from .tomlwrite import catalog_to_toml
+from .tomlwrite import catalog_to_toml, value
 
 RELENG = Path("/usr/share/archiso/configs/releng")
 TEMPLATES = Path(__file__).resolve().parent.parent / "templates"
@@ -63,14 +65,16 @@ def generate_profile(project: Project, repo_dir: Path, releng: Path = RELENG,
         _desktop_boot_entries(profile, project.name)
     browser_pkgs, browser_desktop, browser_mimes = live_browser(catalog_src, allow_aur=not skip_aur)
     extra = (LIVE_DESKTOP_PACKAGES + browser_pkgs
-             + ([f"{project.id}-plasma-config"] if plasma_profile else []) if desktop else [])
+             + ([f"{project.id}-plasma-config"] if plasma_profile else [])
+             + ([theme.package_name(project)] if project.has_theme else []) if desktop else [])
     _packages(profile / "packages.x86_64", project, extra)
     _pacman_conf(profile, project, repo_dir)
 
     air = profile / "airootfs"
     _overlay_templates(air, project, "airootfs")
     if desktop:
-        _overlay_templates(air, project, "live-desktop", {"@BROWSER_DESKTOP@": browser_desktop})
+        _overlay_templates(air, project, "live-desktop", {"@BROWSER_DESKTOP@": browser_desktop,
+                                                      "@LOOK_AND_FEEL@": theme.theme_id(project)})
         _live_mimeapps(air, browser_mimes)
         _live_user(air)
         _live_locale(air, project.installer_defaults.get("locale", ""))
@@ -369,6 +373,15 @@ def _installer_data(air: Path, p: Project, catalog_src: Path | None, plasma_prof
     for name in ("starship.toml", "fastfetch.jsonc"):
         if (p.root / name).is_file():
             shutil.copy2(p.root / name, etc / name)
+    if p.has_theme:
+        # El perfil «plasma» de siempre, con el tema de la distro («Tu Plasma» hereda de él).
+        data = tomllib.loads((builtin_dir(p.base) / "plasma.toml").read_text(encoding="utf-8"))
+        data["packages"] = data["packages"] + [theme.package_name(p)]
+        data["look_and_feel"] = theme.theme_id(p)
+        prof = etc / "profiles"
+        prof.mkdir(exist_ok=True)
+        (prof / "plasma.toml").write_text("".join(f"{k} = {value(v)}\n" for k, v in data.items()),
+                                          encoding="utf-8")
     if plasma_profile:
         prof = etc / "profiles"
         prof.mkdir(exist_ok=True)

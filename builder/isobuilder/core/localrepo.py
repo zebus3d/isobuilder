@@ -18,6 +18,8 @@ import urllib.request
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from . import theme
+from .project import Project
 from .runner import BuildError, Runner
 
 AUR_RPC = "https://aur.archlinux.org/rpc/v5/info"
@@ -404,6 +406,29 @@ package() {{
   fi
 }}
 '''
+
+
+THEME_PKGBUILD = r'''pkgname={id}-theme
+pkgver={version}
+pkgrel=1
+pkgdesc="Tema de Plasma de {name}"
+arch=(any)
+license=(custom)
+depends=({depends})
+
+package() {{
+  cp -a "$startdir/tree/." "$pkgdir/"
+}}
+'''
+
+
+def prepare_theme_pkg(work: Path, project: Project) -> Path:
+    pkg = work / "pkg" / theme.package_name(project)
+    theme.prepare_tree(project, pkg / "tree")
+    (pkg / "PKGBUILD").write_text(THEME_PKGBUILD.format(
+        id=project.id, name=project.name, version=time.strftime("%Y%m%d.%H%M"),
+        depends=" ".join(theme.depends(project))))
+    return pkg
 
 
 def prepare_isoinstall_pkg(work: Path, installer_src: Path, version: str, name: str) -> Path:

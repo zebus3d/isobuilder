@@ -117,6 +117,9 @@ def build(project: Project, on_event: Callable | None = None, opts: BuildOptions
     version = isoinstall_version()
     pkg = localrepo.prepare_isoinstall_pkg(work, Path(isoinstall.__file__).parent, version, project.name)
     packages += localrepo.build_local_pkgbuild(r, pkg)
+    if project.has_theme:
+        r.emit("line", f"Tema de Plasma de {project.name}")
+        packages += localrepo.build_local_pkgbuild(r, localrepo.prepare_theme_pkg(work, project))
     plasma_profile = False
     if project.plasma_capture:
         if (project.plasma_dir / "skel").is_dir():
