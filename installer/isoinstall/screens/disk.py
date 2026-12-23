@@ -44,6 +44,12 @@ def partition_guide() -> Group:
         (root, "Sistema  /", "60–100 GiB."),
         (home, "Tus archivos  /home", "El resto. Así puedes reinstalar el sistema sin perder tus "
                                       "documentos: al reinstalar, úsala sin formatear.")])
+    section("Sustituir otra distro y conservar tu /home", [
+        (efi, "EFI  /efi", "La que ya tienes, sin formatear."),
+        (root, "Sistema  /", "La del sistema viejo: se formatea."),
+        (home, "Tus archivos  /home", "La tuya, sin formatear, con el mismo nombre de usuario que "
+                                      "tenías. Si la home es un subvolumen de la partición del "
+                                      "sistema (btrfs), cópiala antes: al formatearla se borra.")])
     section("Hacer sitio junto a Windows u otro Linux", [
         (grey, "Encoger…", "Elige su partición y pulsa «Encoger…»: se queda más pequeña, con sus "
                            "datos, y lo que le quites queda libre detrás para Linux. Funciona con "
@@ -219,7 +225,8 @@ class DiskStep(StepPanel):
         else:
             d.partitions, d.wipe, d.delete, d.create = [], [], [], []
         root_fs = cfg.root_filesystem()
-        d.snapshots = (self.query_one("#snapshots", Switch).value and root_fs == "btrfs"
+        root_kept = d.mode == "manual" and any(a.mountpoint == "/" and not a.format for a in d.partitions)
+        d.snapshots = (self.query_one("#snapshots", Switch).value and root_fs == "btrfs" and not root_kept
                        and distro.has_snapshots(cfg.base))
         if d.snapshots and cfg.bootloader == "systemd-boot":
             cfg.bootloader = "grub"

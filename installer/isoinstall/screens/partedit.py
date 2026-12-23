@@ -20,15 +20,16 @@ from textual.widgets import Button, DataTable, Input, Select, Static, Switch
 
 from ..keys import hotkey
 from ..backend import partedit as pe
-from ..backend import resize
-from ..backend.config import DiskConfig
+from ..backend import resize, subvol
+from ..backend.config import DiskConfig, PartitionAssignment
 from ..backend.hardware import GIB, MIB, Disk, detect_disks, human_size
+from ..backend.labels import default_label, label_error, normalize
 from .diskbar import FREE, STYLE, columns, describe, kind_of
 
 # Color de cada uso en las particiones nuevas o asignadas; el sistema (/) lleva el del tema.
 USE_COLOR = {"/efi": STYLE["efi"], "/boot": STYLE["efi"], "swap": STYLE["swap"], "/home": "#6fa3a0",
              "/var": "#9a8f6a", "biosboot": STYLE["other"]}
-ROOT_FS = [("btrfs (recomendado)", "btrfs"), ("ext4", "ext4"), ("xfs", "xfs")]
+FS_NAMES = {"btrfs": "btrfs (recomendado)", "ext4": "ext4", "xfs": "xfs", "vfat": "FAT32"}
 
 
 def region_color(r: pe.Region, primary: str) -> str:
@@ -56,9 +57,12 @@ class PartitionDialog(ModalScreen):
     BINDINGS = [Binding("escape", "dismiss_none", "Cancelar", key_display="Esc"),
                 hotkey("Cancelar", "dismiss_none", show=False)]
 
-    def __init__(self, region: pe.Region, disk: Disk, default_fs: str) -> None:
+    def __init__(self, region: pe.Region, disk: Disk, default_fs: str,
+                 subvols: list[str] | None = None) -> None:
         super().__init__()
         self.target, self.target_disk, self.default_fs = region, disk, default_fs
+        self.subvols = subvols or []        # los que tiene ahora, si es btrfs
+        self.use, self.want_format = "", False
 
     def compose(self) -> ComposeResult:
         r = self.target
@@ -87,8 +91,7 @@ class PartitionDialog(ModalScreen):
                                  "Windows).\nSwap: memoria de intercambio en disco.")
             with Vertical(id="pd-fs-box"):
                 yield Static("Sistema de ficheros", classes="field-label")
-                fs = a.filesystem if a and a.filesystem in ("btrfs", "ext4", "xfs") else self.default_fs
-                yield Select(ROOT_FS, id="pd-fs", allow_blank=False, value=fs,
+                yield Select([(FS_NAMES[f], f) for f in pe.FILESYSTEMS], id="pd-fs", allow_blank=False,
                              tooltip="btrfs permite snapshots para volver atrás tras una mala "
                                      "actualización. ext4 es el clásico y sencillo.")
             with Horizontal(classes="row", id="pd-format-row"):
@@ -96,6 +99,17 @@ class PartitionDialog(ModalScreen):
                              tooltip="Borra todo lo que tenga esa partición y la deja nueva.")
                 yield Static("Formatear (borra lo que tenga)", id="pd-format-label",
                              classes="switch-label")
+            with Vertical(id="pd-subvol-box"):
+                yield Static("Subvolumen", classes="field-label")
+                yield Select([("Ninguno (la partición entera)", ""), *((s, s) for s in self.subvols)],
+                             id="pd-subvol", allow_blank=False, value="",
+                             tooltip="Muchas distros con btrfs guardan la home en un subvolumen "
+                                     "(@home o home):\nhay que montar ese para ver tus archivos.")
+            with Vertical(id="pd-label-box"):
+                yield Static("Etiqueta (opcional)", classes="field-label")
+                yield Input(id="pd-label",
+                            tooltip="El nombre con el que verás la partición en Dolphin o GParted.\n"
+                                    "Cambiarla no borra nada.")
             yield Static("", id="pd-note", classes="step-help")
             with Horizontal(id="pd-buttons"):
                 yield Static("", classes="spacer")
@@ -104,31 +118,98 @@ class PartitionDialog(ModalScreen):
 
     def on_mount(self) -> None:
         self.query_one("#pd-format-row").display = self.target.kind == "part"
+        a = self.target.assignment
+        self._use_changed(a.mountpoint if a else self.query_one("#pd-use", Select).value, a)
+
+    def _use_changed(self, use: str, a: PartitionAssignment | None = None) -> None:
+        """Propone lo sensato para ese uso (o lo que ya estaba elegido, `a`)."""
+        self.use = use
+        part = self.target.part
+        if a is not None:
+            fs, fmt = a.filesystem, a.format
+        elif part is not None:
+            fs, fmt = pe.propose(part, use, self.default_fs)
+        else:
+            fs, fmt = "vfat" if use == "/boot" else self.default_fs, True
+        # Lo que quiere la persona: si un formato obligado deja de serlo, se vuelve a esto.
+        self.want_format = fmt and not (a is None and part is not None and use != "/"
+                                        and pe.must_format(part, use, fs))
+        select = self.query_one("#pd-fs", Select)
+        options = pe.filesystems_for(use)
+        if options:
+            with self.prevent(Select.Changed):
+                select.set_options([(FS_NAMES[o], o) for o in options])
+                select.value = fs if fs in options else options[0]
+        label = a.label if a else "" if fmt or part is None else part.label
+        self.query_one("#pd-label", Input).value = label
+        if self.subvols:
+            with self.prevent(Select.Changed):
+                self.query_one("#pd-subvol", Select).value = \
+                    a.subvol if a and not a.format else subvol.pick(use, self.subvols)
         self._sync()
 
-    def _sync(self) -> None:
-        use = self.query_one("#pd-use", Select).value
-        has_fs = use not in ("", "/efi", "/boot", "swap", "biosboot")
-        self.query_one("#pd-fs-box").display = has_fs
-        note, forced = "", False
-        r = self.target
-        if r.kind == "part" and use:
-            fs = pe.FS_FOR.get(use) or self.query_one("#pd-fs", Select).value
-            current = (r.part.fstype or "").lower()
-            forced = bool(fs) and fs != current and not (fs == "vfat" and current == "vfat")
-            if use == "biosboot":
-                forced = False
-            fmt = self.query_one("#pd-format", Switch)
-            if forced:
-                fmt.value = True
-                note = f"Ahora tiene {current or 'nada reconocible'}: hay que formatearla para usarla así."
-            elif use == "/efi" and r.part.is_esp:
-                note = "Si es la EFI de Windows, déjala sin formatear: así los dos sistemas arrancan."
-            fmt.disabled = forced
-        self.query_one("#pd-note", Static).update(note)
+    def _fs(self) -> str:
+        return pe.FS_FOR.get(self.use) or str(self.query_one("#pd-fs", Select).value)
 
-    @on(Select.Changed)
-    def _changed(self) -> None:
+    def _sync(self) -> None:
+        use, part = self.use, self.target.part
+        fs = self._fs()
+        fmt = self.query_one("#pd-format", Switch)
+        forced = part is not None and pe.must_format(part, use, fs)
+        with self.prevent(Switch.Changed):
+            fmt.value = bool(use) and (forced or self.want_format)
+        fmt.disabled = forced or use in ("", "biosboot")
+        formats = part is None or fmt.value
+        self.query_one("#pd-fs-box").display = bool(pe.filesystems_for(use))
+        self.query_one("#pd-label-box").display = use not in ("", "biosboot")
+        self.query_one("#pd-label", Input).placeholder = (
+            f"Vacío = {default_label(use, fs)}" if formats else "Sin etiqueta: escribe una si quieres")
+        self.query_one("#pd-subvol-box").display = \
+            bool(self.subvols) and use not in ("", "/") and fs == "btrfs" and not formats
+        self.query_one("#pd-note", Static).update(self._note(fs, forced, formats))
+
+    def _note(self, fs: str, forced: bool, formats: bool) -> str:
+        use, part = self.use, self.target.part
+        if part is None or not use:
+            return ""
+        current = (part.fstype or "").lower()
+        notes = []
+        if use == "/" and formats:
+            home = subvol.pick("/home", self.subvols)
+            if home:
+                notes.append(f"[b $error]¡Ojo! Tu home está dentro de esta partición (subvolumen {home}): "
+                             "al formatearla se borran tus archivos. Cópialos antes a otro disco.[/]")
+            else:
+                notes.append("Se borra el sistema que haya en esta partición.")
+        elif use == "/":
+            notes.append("[b $error]Sin formatear se instala encima de lo que ya hay, y con otra distro "
+                         "dentro lo normal es que falle. Formatéala, salvo que esté vacía.[/]")
+        elif forced:
+            notes.append(f"[b $warning]Ahora tiene {current or 'nada reconocible'}: para usarla como {fs} "
+                         "hay que formatearla y se pierde lo que tenga.[/]")
+        elif formats and use == "/home":
+            notes.append("[b $error]Se borrarán todos los archivos de esta partición.[/]")
+        elif use == "/home":
+            notes.append("Tus archivos se conservan. Usa el mismo nombre de usuario que tenías para "
+                         "encontrarlos en tu carpeta.")
+        if use == "/efi" and not formats:
+            notes.append("Si es la EFI de Windows, déjala sin formatear: así los dos sistemas arrancan."
+                         if part.is_esp else "No está marcada como EFI: se marcará al instalar, sin "
+                                             "tocar sus datos.")
+        return "\n".join(notes)
+
+    @on(Select.Changed, "#pd-use")
+    def _use_selected(self, event: Select.Changed) -> None:
+        if event.value != self.use:
+            self._use_changed(str(event.value))
+
+    @on(Select.Changed, "#pd-fs")
+    def _fs_selected(self) -> None:
+        self._sync()
+
+    @on(Switch.Changed, "#pd-format")
+    def _format_switched(self, event: Switch.Changed) -> None:
+        self.want_format = event.value
         self._sync()
 
     def action_dismiss_none(self) -> None:
@@ -152,9 +233,16 @@ class PartitionDialog(ModalScreen):
                 self.query_one("#pd-note", Static).update(
                     f"[b $error]Como mucho caben {self.target.size / GIB:.1f} GiB.[/]")
                 return
-        self.dismiss({"size": int(size * GIB), "use": self.query_one("#pd-use", Select).value,
-                      "fs": self.query_one("#pd-fs", Select).value,
-                      "format": self.query_one("#pd-format", Switch).value})
+        label = normalize(self._fs(), self.query_one("#pd-label", Input).value)
+        current = self.target.part.label if self.target.part else ""
+        if self.use in ("", "biosboot"):
+            label = ""
+        elif label != current and (error := label_error(self._fs(), label)):
+            self.query_one("#pd-note", Static).update(f"[b $error]{error}[/]")
+            return
+        self.dismiss({"size": int(size * GIB), "use": self.use, "fs": self._fs(), "label": label,
+                      "format": self.query_one("#pd-format", Switch).value,
+                      "subvol": self.query_one("#pd-subvol", Select).value})
 
 
 class ShrinkDialog(ModalScreen):
@@ -334,7 +422,8 @@ class PartitionEditor(Vertical):
                 use = Text("arranque BIOS", style="bold")
             else:
                 how = "formatear" if a.format else "conservar datos"
-                use = Text.assemble((a.mountpoint, "bold"), (f"\u00a0\u00a0{a.filesystem} · {how}", "dim"))
+                use = Text.assemble((a.mountpoint, "bold"), (f"\u00a0\u00a0{a.filesystem} · {how}", "dim"),
+                                    (f" · «{a.label}»" if a.label else "", "dim"))
             now = ""
             if r.kind == "part":
                 name = "EFI" if r.part.is_esp else region_name(r, disk)
@@ -487,18 +576,33 @@ class PartitionEditor(Vertical):
         r, disk = self.selected, self.disk
         if r is None or disk is None:
             return
+        if r.part is not None and (r.part.fstype or "").lower() == "btrfs" \
+                and not getattr(self.app, "dry_run", False):
+            self._read_subvolumes(r, disk)      # hay que montarla un momento: en un hilo
+        else:
+            self._open_dialog(r, disk, [])
+
+    @work(thread=True, exclusive=True, group="subvolumes")
+    def _read_subvolumes(self, r: pe.Region, disk: Disk) -> None:
+        self.app.call_from_thread(self._open_dialog, r, disk, subvol.list_subvolumes(r.part.path))
+
+    def _open_dialog(self, r: pe.Region, disk: Disk, subvols: list[str]) -> None:
+        if isinstance(self.app.screen, ModalScreen):
+            return                              # Intro dos veces seguidas: ya está abierto
 
         def done(result: dict | None) -> None:
             if not result:
                 return
             if r.kind == "free":
-                new = pe.create(disk, r, result["size"], result["use"], result["fs"], self.d)
+                new = pe.create(disk, r, result["size"], result["use"], result["fs"], self.d,
+                                result["label"])
                 self._changed(new.path)
             else:
-                pe.assign(r.path, result["use"], result["fs"], result["format"], self.d)
+                pe.assign(r.path, result["use"], result["fs"], result["format"], self.d,
+                          result["label"], result["subvol"])
                 self._changed(r.path)
 
-        self.app.push_screen(PartitionDialog(r, disk, self.d.filesystem or "btrfs"), done)
+        self.app.push_screen(PartitionDialog(r, disk, self.d.filesystem or "btrfs", subvols), done)
 
     def _shrink(self) -> None:
         r, disk = self.selected, self.disk

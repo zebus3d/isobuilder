@@ -594,6 +594,8 @@ PartitionDialog, ShrinkDialog {
 #pd-box {
     width: 76;
     height: auto;
+    max-height: 100%;
+    overflow-y: auto;
     background: $surface;
     border-left: thick $primary;
     padding: 1 3;
@@ -603,7 +605,7 @@ PartitionDialog, ShrinkDialog {
     background: $panel;
 }
 
-#pd-fs-box, #pd-format-row {
+#pd-fs-box, #pd-subvol-box, #pd-label-box, #pd-format-row {
     height: auto;
 }
 

@@ -30,7 +30,7 @@ class Partition:
 
     @property
     def is_esp(self) -> bool:
-        return self.type_guid.lower() == ESP_GUID
+        return self.type_guid.lower() in (ESP_GUID, "ef")      # "ef": en discos MBR
 
 
 @dataclass

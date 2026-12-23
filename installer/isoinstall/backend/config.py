@@ -11,6 +11,8 @@ from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 from typing import Literal
 
+from .labels import label_error
+
 DiskMode = Literal["auto", "alongside", "manual"]
 Filesystem = Literal["ext4", "btrfs", "xfs"]
 Bootloader = Literal["grub", "systemd-boot"]
@@ -26,6 +28,8 @@ class PartitionAssignment:
     mountpoint: str                 # "/", "/home", "/efi", "/boot", "swap", "biosboot"
     format: bool = False
     filesystem: str = "ext4"        # ext4, btrfs, xfs, vfat, swap
+    label: str = ""                 # vacío = la de serie al formatear, o la que ya tenga
+    subvol: str = ""                # btrfs que se conserva: qué subvolumen montar (@home…)
 
 
 @dataclass
@@ -73,6 +77,17 @@ class DiskConfig:
     create: list[NewPartition] = field(default_factory=list)
     # Particiones que se encogen; se hace lo primero, antes de vaciar, borrar o crear nada.
     shrink: list[ShrinkPartition] = field(default_factory=list)
+
+    def esp(self) -> PartitionAssignment | None:
+        """Manual: la partición que hace de EFI. Con /efi y /boot a la vez, es /efi."""
+        by_use = {a.mountpoint: a for a in self.partitions}
+        boot = by_use.get("/boot")
+        return by_use.get("/efi") or (boot if boot and boot.filesystem == "vfat" else None)
+
+    def keeps_home(self) -> bool:
+        """Manual: ¿/home va en una partición que ya tiene datos y no se formatea?"""
+        return self.mode == "manual" and any(a.mountpoint == "/home" and not a.format
+                                             for a in self.partitions)
 
 
 @dataclass
@@ -166,8 +181,15 @@ class InstallConfig:
             mps = [p.mountpoint for p in d.partitions]
             if "/" not in mps:
                 errors.append("Falta una partición montada en /.")
-            if uefi and not ({"/efi", "/boot"} & set(mps)):
-                errors.append("Con UEFI hace falta una partición EFI montada en /efi o /boot.")
+            if uefi and d.esp() is None:
+                errors.append("Con UEFI hace falta una partición EFI (FAT32) montada en /efi o /boot.")
+            if self.bootloader == "systemd-boot" and {"/efi", "/boot"} <= set(mps):
+                errors.append("systemd-boot necesita el kernel en la partición EFI: quita la de "
+                              "/boot o usa GRUB.")
+            errors += [f"{p.path}: {e}" for p in d.partitions
+                       if (e := label_error(p.filesystem, p.label))]
+            if d.snapshots and any(p.mountpoint == "/" and not p.format for p in d.partitions):
+                errors.append("Las snapshots necesitan formatear la partición del sistema (/).")
             dup = {m for m in mps if m not in ("swap", "biosboot") and mps.count(m) > 1}
             if dup:
                 errors.append(f"Puntos de montaje repetidos: {', '.join(sorted(dup))}.")

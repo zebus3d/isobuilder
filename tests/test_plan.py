@@ -142,7 +142,7 @@ def test_manual():
                          PartitionAssignment("/dev/sda5", "swap", True, "swap")]
     plan = build_plan(c, hw(disks=[d]), PROFILES, CATALOG)
     text = flat(plan)
-    assert "mkfs.btrfs -f -L root /dev/sda4" in text and "mkswap /dev/sda5" in text
+    assert "mkfs.btrfs -f -L root /dev/sda4" in text and "mkswap -L swap /dev/sda5" in text
     assert "mkfs.fat" not in text and "swapon /dev/sda5" in text
 
 

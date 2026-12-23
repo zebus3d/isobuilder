@@ -71,7 +71,9 @@ de tu distro y los programas que elegiste en el builder. Capturas en modo prueba
   atrás, Alt+S salir). Asistente con:
   - disco entero, **junto a Windows/otro Linux** o **manual**, con un editor de particiones propio:
     crear, borrar, vaciar discos, asignar usos y **encoger** ntfs/ext4/btrfs moviendo solo su
-    final (nunca su principio, que obliga a copiar todos los datos). No se escribe nada hasta
+    final (nunca su principio, que obliga a copiar todos los datos). Para sustituir otra distro:
+    conserva tu `/home` sin formatear (también si es un subvolumen btrfs como `@home`) y le da a tu
+    usuario el mismo UID que tenía, reutiliza la EFI y pone etiquetas. No se escribe nada hasta
     confirmar en el resumen, y antes de escribir se comprueba que los discos y sus particiones
     siguen como se leyeron (GParted, un USB enchufado…), que nada de lo que se borra o formatea
     sigue en uso (montado, swap, LVM o cifrado abierto) y, antes de formatear, que el kernel ve la

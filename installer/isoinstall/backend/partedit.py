@@ -14,6 +14,7 @@ import uuid
 from dataclasses import dataclass, field
 
 from .config import DiskConfig, NewPartition, PartitionAssignment, ShrinkPartition
+from .labels import normalize
 from .hardware import BIOS_BOOT_GUID, ESP_GUID, MIB, Disk, Partition, partition_path
 
 ALIGN = 2048                    # 1 MiB en sectores de 512
@@ -23,7 +24,9 @@ MIN_FREE = 16 * MIB             # huecos más pequeños no se enseñan (son alin
 PURPOSES = [("/", "Sistema (/)"), ("/home", "Tus archivos (/home)"), ("/efi", "Arranque EFI (/efi)"),
             ("swap", "Swap"), ("/boot", "/boot"), ("/var", "/var"), ("biosboot", "Arranque BIOS (1 MiB)")]
 PURPOSE_NAMES = dict(PURPOSES)
-FS_FOR = {"/efi": "vfat", "/boot": "vfat", "swap": "swap", "biosboot": ""}
+FS_FOR = {"/efi": "vfat", "swap": "swap", "biosboot": ""}
+FILESYSTEMS = ("btrfs", "ext4", "xfs")
+BOOT_FILESYSTEMS = ("vfat", "ext4")
 
 # Código de tipo GPT (sgdisk) según el uso.
 TYPE_CODE = {"/": "8304", "/home": "8302", "/efi": "ef00", "swap": "8200", "biosboot": "ef02"}
@@ -101,6 +104,38 @@ def _gap(out: list[Region], disk: Disk, start: int, end: int) -> None:
         out.append(Region("free", disk.path, start, end, disk.sector_size))
 
 
+# --- qué proponer para una partición que ya existe --------------------------------------------
+
+
+def filesystems_for(mountpoint: str) -> tuple[str, ...]:
+    """Los sistemas de ficheros que se pueden elegir para ese uso (vacío = no se elige)."""
+    if not mountpoint or mountpoint in FS_FOR:
+        return ()
+    return BOOT_FILESYSTEMS if mountpoint == "/boot" else FILESYSTEMS
+
+
+def must_format(part: Partition, mountpoint: str, filesystem: str) -> bool:
+    """¿Hay que formatearla sí o sí? Solo si tiene otro sistema de ficheros que el elegido."""
+    if not mountpoint or mountpoint == "biosboot":
+        return False
+    return FS_FOR.get(mountpoint, filesystem) != (part.fstype or "").lower()
+
+
+def propose(part: Partition, mountpoint: str, default_fs: str) -> tuple[str, bool]:
+    """(sistema de ficheros, formatear) de partida. El sistema (/) y un /boot de Linux se
+    formatean (quedan restos de la distro anterior); lo demás se conserva siempre que se pueda."""
+    current = (part.fstype or "").lower()
+    options = filesystems_for(mountpoint)
+    if not options:
+        fs = FS_FOR.get(mountpoint, "")
+    elif mountpoint == "/":
+        fs = default_fs
+    else:
+        fs = current if current in options else (default_fs if default_fs in options else options[0])
+    fmt = mountpoint == "/" or (mountpoint == "/boot" and fs != "vfat")
+    return fs, fmt or must_format(part, mountpoint, fs)
+
+
 # --- cambios ---------------------------------------------------------------------------------
 
 
@@ -145,7 +180,7 @@ def _next_number(disk: Disk, d: DiskConfig) -> int:
 
 
 def create(disk: Disk, free: Region, size_bytes: int, mountpoint: str, filesystem: str,
-           d: DiskConfig) -> NewPartition:
+           d: DiskConfig, label: str = "") -> NewPartition:
     """Crea una partición al principio del hueco `free`; 0 o más que el hueco = todo el hueco."""
     ss = disk.sector_size
     sectors = size_bytes // ss if size_bytes else 0
@@ -158,7 +193,7 @@ def create(disk: Disk, free: Region, size_bytes: int, mountpoint: str, filesyste
     new = NewPartition(disk.path, num, free.start, end, partition_path(disk.path, num),
                        str(uuid.uuid4()), TYPE_CODE.get(mountpoint, "8300"))
     d.create.append(new)
-    assign(new.path, mountpoint, filesystem, True, d)
+    assign(new.path, mountpoint, filesystem, True, d, label)
     return new
 
 
@@ -192,7 +227,8 @@ def shrink(disk: Disk, region: Region, new_bytes: int, filesystem: str,
     return s
 
 
-def assign(path: str, mountpoint: str, filesystem: str, fmt: bool, d: DiskConfig) -> None:
+def assign(path: str, mountpoint: str, filesystem: str, fmt: bool, d: DiskConfig,
+           label: str = "", subvol: str = "") -> None:
     """Qué hacer con una partición; mountpoint vacío = no usarla."""
     d.partitions = [a for a in d.partitions if a.path != path]
     for n in d.create:                       # en una nueva, el tipo sigue al uso
@@ -201,7 +237,10 @@ def assign(path: str, mountpoint: str, filesystem: str, fmt: bool, d: DiskConfig
             fmt = True
     if mountpoint:
         fs = FS_FOR.get(mountpoint, filesystem)
-        d.partitions.append(PartitionAssignment(path, mountpoint, fmt, fs or filesystem))
+        fs = fs or filesystem
+        keep_subvol = subvol if fs == "btrfs" and not fmt else ""
+        d.partitions.append(PartitionAssignment(path, mountpoint, fmt, fs, normalize(fs, label),
+                                                keep_subvol))
 
 
 def suggest(disk: Disk, d: DiskConfig, uefi: bool, root_fs: str, all_disks: list[Disk]) -> str:
@@ -268,10 +307,23 @@ def changes(d: DiskConfig, disks: list[Disk]) -> list[str]:
         ss = next((dk.sector_size for dk in disks if dk.path == n.device), 512)
         a = by_path.get(n.path)
         use = PURPOSE_NAMES.get(a.mountpoint, a.mountpoint) if a else "sin usar"
-        lines.append(f"crear {n.path} de {human_size((n.end - n.start + 1) * ss)} → {use}")
+        name = f", etiqueta «{a.label}»" if a and a.label else ""
+        lines.append(f"crear {n.path} de {human_size((n.end - n.start + 1) * ss)} → {use}{name}")
     created = {n.path for n in d.create}
+    existing = {p.path: p for dk in disks for p in dk.partitions}
+    esp = d.esp()
     for a in d.partitions:
         if a.path not in created:
-            what = "formatear como " + a.filesystem if a.format else "usar sin formatear"
+            part = existing.get(a.path)
+            what = "formatear como " + a.filesystem + ": se borra lo que tenga" if a.format \
+                else "usar sin formatear, conservando sus datos"
+            if a.mountpoint == "biosboot":
+                what = "usar tal cual"
+            if a.subvol:
+                what += f"; subvolumen {a.subvol}"
+            if a.label and (a.format or part is None or a.label != part.label):
+                what += f"; etiqueta «{a.label}»"
+            if a is esp and part is not None and not part.is_esp:
+                what += "; marcar como partición EFI"
             lines.append(f"{a.path} → {PURPOSE_NAMES.get(a.mountpoint, a.mountpoint)} ({what})")
     return lines

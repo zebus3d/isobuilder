@@ -221,3 +221,43 @@ async def test_full_wizard_void(tmp_path, monkeypatch):
         for arch_only in ("pacstrap", "arch-chroot", "systemctl", "mkinitcpio", "bootctl"):
             assert arch_only not in text, arch_only
         assert app.cfg.bootloader == "grub" and not app.cfg.disk.snapshots
+
+
+async def test_partition_dialog_keeps_home_by_default():
+    """Elegir /home sobre una partición con datos nunca activa «Formatear» por su cuenta."""
+    from textual.widgets import Static, Switch
+    from isoinstall.backend import partedit as pe
+    from isoinstall.backend.config import DiskConfig
+    from isoinstall.backend.hardware import GIB, Disk, Partition
+    from isoinstall.screens.partedit import PartitionDialog
+    part = Partition("/dev/sda3", 3, 2048, 100 * GIB // 512, "", "u3", "btrfs", "datos")
+    disk = Disk("/dev/sda", 200 * GIB, table="gpt", partitions=[part])
+    app = make_app()
+    async with app.run_test(size=SIZE) as pilot:
+        for fstype in ("ext4", "btrfs"):
+            part.fstype = fstype
+            got = []
+            dlg = PartitionDialog(pe.regions(disk, DiskConfig())[0], disk, "btrfs", ["@", "@home"])
+            app.push_screen(dlg, got.append)
+            await pilot.pause()
+            use, fs = dlg.query_one("#pd-use", Select), dlg.query_one("#pd-fs", Select)
+            fmt = dlg.query_one("#pd-format", Switch)
+            use.value = "/"
+            await pilot.pause()
+            assert fmt.value and "@home" in str(dlg.query_one("#pd-note", Static).content)
+            use.value = "/home"
+            await pilot.pause()
+            assert (fs.value, fmt.value, fmt.disabled) == (fstype, False, False)
+            fs.value = "xfs"                                  # otro sistema de ficheros: obligado
+            await pilot.pause()
+            assert fmt.value and fmt.disabled
+            fs.value = fstype                                 # y al volver, se conserva otra vez
+            await pilot.pause()
+            assert not fmt.value and not fmt.disabled
+            assert dlg.query_one("#pd-label", Input).value == "datos"
+            assert dlg.query_one("#pd-subvol-box").display == (fstype == "btrfs")
+            dlg.query_one("#pd-label", Input).value = "mis cosas"
+            dlg.query_one("#pd-ok").press()
+            await pilot.pause()
+            assert got[0]["format"] is False and got[0]["label"] == "mis cosas"
+            assert got[0]["subvol"] == "@home" and got[0]["use"] == "/home"

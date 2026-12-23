@@ -10,6 +10,7 @@ import json
 from .actions import TARGET, Cmd, Guard, Step
 from .config import InstallConfig
 from . import guard
+from .labels import DEFAULTS, default_label, relabel_cmd
 from .hardware import GIB, Hardware, partition_path
 
 ESP_SIZE = "+1G"
@@ -36,6 +37,7 @@ class Layout:
     btrfs_subvol: str = ""          # "@" si la raíz va en subvolumen
     swap: list[str] = field(default_factory=list)
     keeps_other_os: bool = False    # dual boot: no tocar EFI/BOOT ni otros sistemas
+    fallback_if_missing: bool = False   # crear EFI/BOOT/BOOTX64.EFI solo si no hay ninguno
 
 
 def esp_mountpoint(cfg: InstallConfig) -> str:
@@ -238,13 +240,24 @@ def _table_changes(step: Step, cfg: InstallConfig, hw: Hardware) -> None:
             raise PlanError(f"No se encuentra la partición {path}.")
         step.add(Cmd("sgdisk", f"-d{part.number}", disk.path, destructive=True))
         touched.append(disk.path)
-    labels = {"/": "root", "/home": "home", "/efi": "EFI", "swap": "swap", "biosboot": "BIOS"}
-    uses = {a.path: a.mountpoint for a in d.partitions}
+    names = {**DEFAULTS, "biosboot": "BIOS"}
+    uses = {a.path: a for a in d.partitions}
+    esp = d.esp() if hw.uefi else None
     for n in d.create:
-        label = labels.get(uses.get(n.path, ""), "data")
-        step.add(Cmd("sgdisk", f"-n{n.number}:{n.start}:{n.end}", f"-t{n.number}:{n.type_code}",
+        use = uses.get(n.path)
+        label = (use.label or names.get(use.mountpoint, "data")) if use else "data"
+        code = "ef00" if esp and esp.path == n.path else n.type_code
+        step.add(Cmd("sgdisk", f"-n{n.number}:{n.start}:{n.end}", f"-t{n.number}:{code}",
                      f"-c{n.number}:{label}", f"-u{n.number}:{n.partuuid}", n.device, destructive=True))
         touched.append(n.device)
+    # La partición que hará de EFI tiene que estar marcada como tal o la placa puede no verla.
+    # Solo cambia su tipo en la tabla, no sus datos. (sgdisk convertiría un disco MBR a GPT.)
+    for disk in hw.disks:
+        for p in disk.partitions:
+            if esp and p.path == esp.path and not p.is_esp and p.path not in {n.path for n in d.create}:
+                step.add(Cmd("sgdisk", f"-t{p.number}:ef00", disk.path) if disk.table == "gpt" else
+                         Cmd("sfdisk", "--part-type", disk.path, str(p.number), "ef"))
+                touched.append(disk.path)
     for dev in dict.fromkeys(touched):
         step.add(Cmd("partprobe", dev, check=False))
     if touched:
@@ -264,7 +277,7 @@ def _table_changes(step: Step, cfg: InstallConfig, hw: Hardware) -> None:
 
 def _manual(step: Step, cfg: InstallConfig, hw: Hardware) -> Layout:
     from .partedit import as_partitions
-    lay = Layout(keeps_other_os=True)
+    lay = Layout(keeps_other_os=True, fallback_if_missing=True)
     _table_changes(step, cfg, hw)
     parts = [a for a in cfg.disk.partitions if a.mountpoint != "biosboot"]
     gone = set(cfg.disk.delete) | {p.path for dk in hw.disks if dk.path in cfg.disk.wipe
@@ -282,29 +295,41 @@ def _manual(step: Step, cfg: InstallConfig, hw: Hardware) -> Layout:
     disk, rp = known[root.path]
     lay.root, lay.root_fs, lay.root_partuuid, lay.boot_disk = root.path, root.filesystem, rp.partuuid, disk.path
 
+    where = {a.path: a.mountpoint for a in parts}
+    esp = cfg.disk.esp()
+    if esp is not None:
+        if cfg.bootloader == "systemd-boot":
+            where[esp.path] = esp_mountpoint(cfg)       # systemd-boot busca el kernel en la EFI
+        lay.esp, lay.esp_mount = esp.path, where[esp.path]
+
     for a in parts:
+        label = a.label or default_label(a.mountpoint, a.filesystem)
         if a.mountpoint == "swap":
-            if a.format:
-                step.add(Cmd("mkswap", a.path, destructive=True))
             lay.swap.append(a.path)
-        elif a.mountpoint in ("/efi", "/boot") and (a.filesystem == "vfat" or known[a.path][1].is_esp):
-            lay.esp, lay.esp_mount = a.path, a.mountpoint
-            if a.format:
-                step.add(Cmd("mkfs.fat", "-F", "32", "-n", "EFI", a.path, destructive=True))
-        elif a.format and a.mountpoint != "/":
-            step.add(_mkfs(a.filesystem, a.path, ""))
+        if not a.format:
+            # Se conserva: como mucho se le cambia la etiqueta.
+            if a.label and a.label != known[a.path][1].label:
+                if cmd := relabel_cmd(a.filesystem, a.path, a.label):
+                    step.add(cmd)
+        elif a.mountpoint == "swap":
+            step.add(Cmd("mkswap", "-L", label, a.path, destructive=True))
+        elif a.mountpoint != "/":
+            step.add(_mkfs(a.filesystem, a.path, label))
 
     if root.format:
-        _format_root(step, cfg, lay, "root")
-        _mount_root(step, cfg, lay)
+        _format_root(step, cfg, lay, root.label or default_label("/", root.filesystem))
+        _mount_root(step, cfg, lay, {a.mountpoint for a in parts})
     else:
-        step.add(Cmd("mount", root.path, TARGET))
+        opts = ("-o", f"subvol={root.subvol}") if root.subvol else ()
+        step.add(Cmd("mount", *opts, root.path, TARGET))
+        lay.btrfs_subvol = root.subvol
 
     others = sorted((a for a in parts if a.mountpoint not in ("/", "swap")),
                     key=lambda a: a.mountpoint.count("/"))
     for a in others:
-        opts = ("-o", "fmask=0077,dmask=0077") if a.path == lay.esp else ()
-        step.add(Cmd("mount", "--mkdir", *opts, a.path, TARGET + a.mountpoint))
+        opts = ("-o", "fmask=0077,dmask=0077") if a.path == lay.esp else \
+            ("-o", f"subvol={a.subvol}") if a.subvol and not a.format else ()
+        step.add(Cmd("mount", "--mkdir", *opts, a.path, TARGET + where[a.path]))
     for s in lay.swap:
         step.add(Cmd("swapon", s))
     if hw.uefi and not lay.esp:
@@ -325,7 +350,8 @@ def _mkfs(fs: str, dev: str, label: str) -> Cmd:
         case "xfs":
             return Cmd("mkfs.xfs", "-f", *lab, dev, destructive=True)
         case "vfat":
-            return Cmd("mkfs.fat", "-F", "32", dev, destructive=True)
+            name = ("-n", label) if label else ()
+            return Cmd("mkfs.fat", "-F", "32", *name, dev, destructive=True)
     raise PlanError(f"Sistema de ficheros no soportado: {fs}")
 
 
@@ -333,18 +359,21 @@ def _format_root(step: Step, cfg: InstallConfig, lay: Layout, label: str) -> Non
     step.add(_mkfs(lay.root_fs, lay.root, label))
 
 
-def btrfs_subvolumes(cfg: InstallConfig) -> dict[str, str]:
-    subs = dict(BTRFS_SUBVOLS)
+def btrfs_subvolumes(cfg: InstallConfig, own: set[str] = frozenset()) -> dict[str, str]:
+    """`own`: puntos de montaje con partición propia. Ahí no va subvolumen: habría dos entradas
+    para /home en el fstab y systemd montaría la primera (el subvolumen vacío)."""
+    subs = {name: mp for name, mp in BTRFS_SUBVOLS.items()
+            if mp == "/" or not any(mp == o or mp.startswith(o + "/") for o in own if o != "/")}
     if cfg.disk.snapshots:
         subs[SNAPSHOTS_SUBVOL[0]] = SNAPSHOTS_SUBVOL[1]
     return subs
 
 
-def _mount_root(step: Step, cfg: InstallConfig, lay: Layout) -> None:
+def _mount_root(step: Step, cfg: InstallConfig, lay: Layout, own: set[str] = frozenset()) -> None:
     if lay.root_fs != "btrfs":
         step.add(Cmd("mount", lay.root, TARGET))
         return
-    subs = btrfs_subvolumes(cfg)
+    subs = btrfs_subvolumes(cfg, own)
     step.add(Cmd("mount", lay.root, TARGET))
     step.add(*(Cmd("btrfs", "subvolume", "create", f"{TARGET}/{name}") for name in subs))
     step.add(Cmd("umount", TARGET))

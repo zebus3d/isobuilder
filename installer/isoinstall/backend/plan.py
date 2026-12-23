@@ -215,12 +215,36 @@ def _vconsole(cfg: InstallConfig) -> str:
     return f"KEYMAP={cfg.keymap}\nFONT=ter-v22n\n"
 
 
+# Con una /home que se conserva, la cuenta nueva tiene que llevar el mismo número de usuario (UID)
+# que el dueño de su carpeta, o no podría escribir en sus archivos. Si no tiene carpeta, se le da
+# un número que no sea el dueño de la carpeta de otra persona. $1 es el usuario; el resto, opciones.
+USERADD_KEEP_HOME = """\
+name=$1; shift
+owners=$(stat -c %u /home/*/ 2>/dev/null)
+if [ -d "/home/$name" ]; then
+    uid=$(stat -c %u "/home/$name")
+else
+    uid=1000
+    while printf '%s\\n' "$owners" | grep -qx "$uid" || getent passwd "$uid" >/dev/null; do
+        uid=$((uid + 1))
+    done
+fi
+if [ "$uid" -ge 1000 ] && [ "$uid" -lt 60000 ] && ! getent passwd "$uid" >/dev/null; then
+    set -- -u "$uid" "$@"
+fi
+exec useradd -m "$@" "$name"
+"""
+
+
 def _users_step(cfg: InstallConfig, ch=chroot) -> Step:
     u = cfg.user
     step = Step("users", "Usuarios")
     groups = "wheel" if u.sudo else "users"
-    step.add(ch("useradd", "-m", "-G", groups, "-s", SHELL_PATH[cfg.shell],
-                    *(("-c", u.full_name) if u.full_name else ()), u.username))
+    options = ("-G", groups, "-s", SHELL_PATH[cfg.shell], *(("-c", u.full_name) if u.full_name else ()))
+    if cfg.disk.keeps_home():
+        step.add(ch("sh", "-c", USERADD_KEEP_HOME, "useradd", u.username, *options))
+    else:
+        step.add(ch("useradd", "-m", *options, u.username))
     step.add(_set_password(u.username, u.password, u.password_hash, ch))
     if cfg.shell == "zsh":
         # Sin ~/.zshrc, zsh abre su asistente de configuración en la primera terminal. La config
@@ -457,6 +481,11 @@ def _bootloader_step(cfg: InstallConfig, hw: Hardware, lay: Layout, kernel_param
             # Copia en EFI/BOOT/BOOTX64.EFI: arranca aunque la placa olvide la entrada de NVRAM.
             step.add(ch("grub-install", "--target=x86_64-efi", f"--efi-directory={lay.esp_mount}",
                             "--removable", check=False))
+        elif lay.fallback_if_missing:
+            # La misma copia, pero sin pisar la que haya puesto otro sistema (Windows, otro Linux).
+            step.add(ch("sh", "-c", f"[ -e {lay.esp_mount}/EFI/BOOT/BOOTX64.EFI ] || grub-install "
+                                    f"--target=x86_64-efi --efi-directory={lay.esp_mount} --removable",
+                        check=False))
     else:
         step.add(ch("grub-install", "--target=i386-pc", lay.boot_disk))
     step.add(ch("grub-mkconfig", "-o", "/boot/grub/grub.cfg"))
