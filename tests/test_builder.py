@@ -111,6 +111,13 @@ def test_live_desktop_mode(project, releng, tmp_path):
     air = prof / "airootfs"
     pkgs = (prof / "packages.x86_64").read_text().split()
     assert {"plasma-desktop", "dolphin", "kio-admin", "proj-plasma-config"} <= set(pkgs)
+    # Wi-Fi desde Plasma en el live: NetworkManager + applet, con iwd como backend.
+    assert {"networkmanager", "plasma-nm"} <= set(pkgs)
+    nm_conf = (air / "etc/NetworkManager/NetworkManager.conf").read_text()
+    assert "wifi.backend=iwd" in nm_conf
+    nm_wants = air / "etc/systemd/system/multi-user.target.wants/NetworkManager.service"
+    assert nm_wants.is_symlink() and nm_wants.readlink() == Path("/usr/lib/systemd/system/NetworkManager.service")
+    assert not (air / "etc/systemd/system/multi-user.target.wants/systemd-networkd.service").exists()
     assert "live:x:1000:1000:Live:/home/live:/usr/bin/zsh" in (air / "etc/passwd").read_text()
     assert (air / "etc/group").read_text().splitlines()[0] == "root:x:0:root"
     assert "isoinstall-getty" in (air / "etc/systemd/system/getty@tty1.service.d/autologin.conf").read_text()

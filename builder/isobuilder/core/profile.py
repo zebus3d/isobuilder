@@ -34,6 +34,8 @@ LIVE_PACKAGES = [
 LIVE_DESKTOP_PACKAGES = [
     "plasma-desktop", "kscreen", "breeze", "breeze-gtk", "polkit-kde-agent", "xdg-desktop-portal-kde",
     "xdg-user-dirs", "dolphin", "kio-admin", "konsole", "kate", "ark", "sudo",
+    # Wi-Fi desde Plasma en el live: el applet de la bandeja y el demonio que lo alimenta.
+    "networkmanager", "plasma-nm",
     "gparted", "xorg-xhost",       # gparted se abre como root por pkexec; en Wayland necesita xhost
     # En una VM con SPICE (virt-manager): sin el agente, virt-manager no puede ajustar la
     # resolución del live al tamaño de su ventana. udev lo arranca solo si existe el canal.
@@ -75,6 +77,7 @@ def generate_profile(project: Project, repo_dir: Path, releng: Path = RELENG,
     if desktop:
         _overlay_templates(air, project, "live-desktop", {"@BROWSER_DESKTOP@": browser_desktop,
                                                       "@LOOK_AND_FEEL@": theme.theme_id(project)})
+        _live_network(air)
         _live_mimeapps(air, browser_mimes)
         _live_user(air)
         _live_locale(air, project.installer_defaults.get("locale", ""))
@@ -201,6 +204,26 @@ def _packages(path: Path, p: Project, extra: list[str] | None = None) -> None:
     wanted = list(dict.fromkeys([ln for ln in current if ln and not ln.startswith("#")]
                                 + LIVE_PACKAGES + (extra or []) + p.live_packages))
     path.write_text("\n".join(wanted) + "\n")
+
+
+def _live_network(air: Path) -> None:
+    """NetworkManager en el live con el mismo iwd que usa el instalador (backend iwd), para que
+    el applet de Plasma y iwctl compartan tarjeta. networkd de releng sobra: si sigue mandando
+    en las interfaces, NetworkManager no puede gestionarlas. La configuración común de
+    NetworkManager va en la plantilla live-desktop."""
+    wants = air / "etc/systemd/system/multi-user.target.wants"
+    wants.mkdir(parents=True, exist_ok=True)
+    for old in ("systemd-networkd.service",):
+        (wants / old).unlink(missing_ok=True)
+    (air / "etc/systemd/system/sockets.target.wants/systemd-networkd.socket").unlink(missing_ok=True)
+    link = wants / "NetworkManager.service"
+    if link.exists() or link.is_symlink():
+        link.unlink()
+    link.symlink_to("/usr/lib/systemd/system/NetworkManager.service")
+    # iwd tiene que estar en marcha antes de que NetworkManager pida su backend Wi-Fi.
+    dropin = air / "etc/systemd/system/NetworkManager.service.d/10-isobuilder-iwd.conf"
+    dropin.parent.mkdir(parents=True, exist_ok=True)
+    dropin.write_text("[Unit]\nAfter=iwd.service\nWants=iwd.service\n")
 
 
 def repo_section(name: str, server: str) -> str:

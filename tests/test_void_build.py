@@ -104,15 +104,23 @@ def test_include_dir(void_project, tmp_path):
     ids = {i["id"] for c in catalog["category"] for i in c["item"]}
     assert "brave" not in ids and "brave-flatpak" in ids
     assert {"isoinstall", "python3-textual", "cage", "kitty", "plasma-desktop", "firefox"} <= set(pkgs)
-    assert {"dbus", "iwd", "dhcpcd"} <= set(services) and "elogind" not in services
+    assert {"NetworkManager", "plasma-nm"} <= set(pkgs)
+    mm = inc / "etc/NetworkManager/NetworkManager.conf"
+    assert "wifi.backend=iwd" in mm.read_text()
+    assert {"dbus", "iwd", "dhcpcd", "NetworkManager"} <= set(services) and "elogind" not in services
+    # dhcpcd no compite con NetworkManager por la IP en el escritorio.
+    assert (inc / "etc/sv/dhcpcd/down").is_file()
     conf = (inc / "etc/sv/agetty-tty1/conf").read_text()
     assert 'if [ "${tty}" = "tty1" ]' in conf and "StartServiceByName" in conf
 
 
 def test_include_without_desktop(void_project, tmp_path):
     void_project.live_desktop = False
-    inc, pkgs, _ = live.prepare_include(void_project, tmp_path / "norepo", None, False)
+    inc, pkgs, services = live.prepare_include(void_project, tmp_path / "norepo", None, False)
     assert "plasma-desktop" not in pkgs
+    assert "NetworkManager" not in pkgs and "plasma-nm" not in pkgs
+    assert "NetworkManager" not in services
+    assert not (inc / "etc/NetworkManager/NetworkManager.conf").exists()
     assert not (inc / "usr/local/bin/isoinstall-session").exists()
 
 

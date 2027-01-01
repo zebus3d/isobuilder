@@ -38,12 +38,16 @@ LIVE_DESKTOP_PACKAGES = [
     "plasma-desktop", "kscreen", "breeze", "breeze-gtk", "polkit-kde-agent", "xdg-desktop-portal-kde",
     "xdg-user-dirs", "dolphin", "kio-admin", "konsole", "kate", "ark", "sudo",
     "kf6-kconfig", "libkf6screen", "procps-ng", "gparted", "xhost", "spice-vdagent",
+    # Wi-Fi desde Plasma en el live: el applet de la bandeja y el demonio que lo alimenta.
+    "NetworkManager", "plasma-nm",
 ]
 # Servicios de runit del live (además de los que pone mklive: agetty-tty1…6 y udevd). La red, con
 # iwd (lo usa el instalador para el Wi-Fi, como en Arch) y dhcpcd. elogind (el «seat» de cage y de
 # Plasma) no va aquí: lo arranca por D-Bus agetty-tty1/conf, como hace el servicio sddm de Void.
 LIVE_SERVICES = ["dbus", "iwd", "dhcpcd"]
-LIVE_DESKTOP_SERVICES: list[str] = []
+# Con escritorio manda NetworkManager (backend iwd, ver live-desktop/etc/NetworkManager);
+# dhcpcd se queda con «down» para no pisarle la IP ni las rutas.
+LIVE_DESKTOP_SERVICES = ["NetworkManager"]
 FALLBACK_BROWSER = (["firefox"], "firefox.desktop")
 
 AGETTY_TTY1_CONF = f"""# isobuilder: en tty1 se entra solo, y quién depende de la entrada de arranque:
@@ -142,6 +146,10 @@ def _voidify_desktop(inc: Path) -> None:
     """Lo del live con escritorio que en Void es distinto."""
     # Sin systemd: ni su unidad de getty (lo hace agetty-tty1/conf) ni busctl.
     shutil.rmtree(inc / "etc/systemd", ignore_errors=True)
+    # En el escritorio la red la lleva NetworkManager; dhcpcd no debe competir por la IP.
+    down = inc / "etc/sv/dhcpcd/down"
+    down.parent.mkdir(parents=True, exist_ok=True)
+    down.write_text("")
     # El usuario lo crea mklive al arrancar con /etc/skel: su ~/.zlogin va ahí.
     home_zlogin = inc / "home" / LIVE_USER / ".zlogin"
     if home_zlogin.is_file():
