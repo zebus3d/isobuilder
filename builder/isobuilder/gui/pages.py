@@ -557,6 +557,7 @@ class SoftwarePage(Page):
             top.setFirstColumnSpanned(True)
             top.setExpanded(True)
         self.tree.blockSignals(False)
+        self._sync_flatpak()
         # Sin carpeta de recetas, elegirla es lo único que falta: que el botón se vea.
         self.choose_btn.setObjectName("" if self.folder else "Primary")
         self.choose_btn.style().unpolish(self.choose_btn)
@@ -574,7 +575,39 @@ class SoftwarePage(Page):
             self.tree.blockSignals(True)
             self._sync_row(item)
             self.tree.blockSignals(False)
+        if column in (self.OFFER, self.DEFAULT):
+            self._sync_flatpak()
         self._update_count()
+
+    def _sync_flatpak(self) -> None:
+        """Si se ofrece algún programa de Flathub, «Flatpak» también se ofrece; y si alguno va
+        marcado de serie, «Flatpak» también queda marcado. Así la fila de abajo del todo no se
+        queda sin marcar cuando se activa Brave (Flatpak) u otra app de Flathub."""
+        fp = next((r for r in self.rows("item")
+                   if r.data(self.NAME, Qt.UserRole)[1] == "flatpak"), None)
+        if fp is None:
+            return
+        offered = marked = False
+        for row in self.rows("item"):
+            ident = row.data(self.NAME, Qt.UserRole)[1]
+            if ident == "flatpak":
+                continue
+            item = self.catalog.item(ident)
+            if not item or not item.flatpak:
+                continue
+            if row.checkState(self.OFFER) == Qt.Checked:
+                offered = True
+                if row.checkState(self.DEFAULT) == Qt.Checked:
+                    marked = True
+        if not offered:
+            return
+        self.tree.blockSignals(True)
+        if fp.checkState(self.OFFER) != Qt.Checked:
+            fp.setCheckState(self.OFFER, Qt.Checked)
+        if marked and fp.checkState(self.DEFAULT) != Qt.Checked:
+            fp.setCheckState(self.DEFAULT, Qt.Checked)
+        self._sync_row(fp)
+        self.tree.blockSignals(False)
 
     def rows(self, kind: str | None = None) -> list[QTreeWidgetItem]:
         """Las filas de programas (no las categorías), de un tipo («own» o «item») o todas."""
