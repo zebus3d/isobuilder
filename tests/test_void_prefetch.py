@@ -44,6 +44,15 @@ def test_on_mirror_cambia_solo_el_servidor():
     assert vp.on_mirror("/opt/x/repo", "https://m") == "/opt/x/repo"
 
 
+def test_xbps_usa_el_bundle_de_ca_del_sistema(monkeypatch, tmp_path):
+    bundle = tmp_path / "ca-certificates.crt"
+    bundle.write_text("x")
+    monkeypatch.setattr(vp, "CA_BUNDLES", (str(tmp_path / "no-existe"), str(bundle)))
+    env = vp.xbps_env({"XBPS_ARCH": "x86_64"})
+    assert env["SSL_CA_CERT_FILE"] == str(bundle)
+    assert vp.xbps_env({"XBPS_ARCH": "x86_64", "SSL_CA_CERT_FILE": "/otro"})["SSL_CA_CERT_FILE"] == "/otro"
+
+
 def test_curl_config_reparte_y_grandes_primero(tmp_path):
     items = [vp.Item("a-1_1", "x86_64", "https://f/current", 10),
              vp.Item("b-1_1", "x86_64", "https://f/current", 999)]

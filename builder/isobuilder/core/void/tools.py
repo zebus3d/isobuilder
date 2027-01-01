@@ -23,6 +23,24 @@ MKLIVE_COMMIT = "92e580a90a5e806649f95b772650f03a598c9f35"   # main del 2026-11-
 HOST_TOOLS = {"git": "git", "curl": "curl", "tar": "tar", "mkfs.vfat": "dosfstools",
               "mkfs.ext3": "e2fsprogs", "losetup": "util-linux"}
 
+# xbps-static es musl y su libfetch busca las CA en un directorio con enlaces de c_rehash (como en
+# Void), no en el bundle de Fedora. SSL_CA_CERT_FILE es la variable de libfetch (no la de OpenSSL)
+# y con ella el bundle del sistema sirve en cualquier distro.
+CA_BUNDLES = ("/etc/ssl/certs/ca-certificates.crt", "/etc/pki/tls/certs/ca-bundle.crt",
+              "/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem", "/etc/ssl/cert.pem")
+
+
+def ca_bundle() -> str | None:
+    return next((p for p in CA_BUNDLES if Path(p).is_file()), None)
+
+
+def xbps_env(env: dict[str, str] | None = None) -> dict[str, str]:
+    out = dict(env or {})
+    bundle = ca_bundle()
+    if bundle and "SSL_CA_CERT_FILE" not in out:
+        out["SSL_CA_CERT_FILE"] = bundle
+    return out
+
 
 def tools_dir(work: Path) -> Path:
     return work / "void-tools"

@@ -13,8 +13,11 @@ import time
 from pathlib import Path
 
 from ..runner import Runner
+from . import tools
 
-ARCH_ENV = {"XBPS_ARCH": "x86_64"}   # xbps-static es musl: sin esto, el índice saldría para musl
+# xbps-static es musl: sin XBPS_ARCH, el índice saldría para musl. Y SSL_CA_CERT_FILE, para que
+# xbps encuentre las CA del sistema también fuera de Void (Fedora, Arch…).
+ARCH_ENV = {"XBPS_ARCH": "x86_64", **tools.xbps_env()}
 
 # Lo que el instalador necesita en el live (los nombres de Void de las dependencias de Arch).
 ISOINSTALL_DEPENDS = ["python3", "python3-textual", "xtools-minimal", "gptfdisk", "btrfs-progs",

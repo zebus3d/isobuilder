@@ -157,6 +157,26 @@ def test_dry_run_build(void_project, monkeypatch):
     assert args[args.index("-o") + 1].endswith("-x86_64.iso")
 
 
+def test_root_helper_busca_el_bundle_de_ca(monkeypatch, tmp_path):
+    rh = helper()
+    bundle = tmp_path / "ca-certificates.crt"
+    bundle.write_text("x")
+    monkeypatch.setattr(rh, "CA_BUNDLES", (str(tmp_path / "no-existe"), str(bundle)))
+    assert rh.ssl_ca_bundle() == str(bundle)
+    monkeypatch.setattr(rh, "CA_BUNDLES", (str(tmp_path / "no-existe"),))
+    assert rh.ssl_ca_bundle() is None
+
+
+def test_tools_xbps_env_incluye_bundle_de_ca(monkeypatch, tmp_path):
+    from isobuilder.core.void import tools
+    bundle = tmp_path / "ca-certificates.crt"
+    bundle.write_text("x")
+    monkeypatch.setattr(tools, "CA_BUNDLES", (str(bundle),))
+    assert tools.xbps_env({"XBPS_ARCH": "x86_64"}) == {"XBPS_ARCH": "x86_64",
+                                                       "SSL_CA_CERT_FILE": str(bundle)}
+    assert tools.xbps_env({"SSL_CA_CERT_FILE": "/otro"})["SSL_CA_CERT_FILE"] == "/otro"
+
+
 def test_root_helper_validates_mklive_args(void_project, tmp_path):
     rh = helper()
     work, out = void_project.work_dir, void_project.out_dir

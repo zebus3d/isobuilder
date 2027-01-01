@@ -75,6 +75,13 @@ CMDLINE_RE = re.compile(r"^[A-Za-z0-9_.=/ -]{0,200}$")
 VOID_REPO_RE = re.compile(r"^https://repo-default\.voidlinux\.org/current(/[a-z]+)*$")
 FLAG_VALUES = {"-a": {"x86_64"}, "-e": {"/bin/zsh", "/bin/bash"}, "-s": {"xz", "zstd", "gzip"},
                "-i": {"xz", "lz4", "gzip"}}
+# xbps-static usa la variable SSL_CA_CERT_FILE de libfetch; sin ella, en Fedora no valida TLS.
+CA_BUNDLES = ("/etc/ssl/certs/ca-certificates.crt", "/etc/pki/tls/certs/ca-bundle.crt",
+              "/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem", "/etc/ssl/cert.pem")
+
+
+def ssl_ca_bundle() -> str | None:
+    return next((p for p in CA_BUNDLES if Path(p).is_file()), None)
 
 
 def _under(raw: str, *roots: Path) -> str:
@@ -154,6 +161,9 @@ def mklive(workdir: str, outdir: str, uid: str, gid: str) -> int:
     # instala herramientas (mksquashfs, xorriso) de musl, que no funcionan en un Linux con glibc.
     env = {**os.environ, "PATH": f"{xbps_bin}:{os.environ.get('PATH', '/usr/bin:/bin')}",
            "XBPS_ARCH": "x86_64"}
+    bundle = ssl_ca_bundle()
+    if bundle:
+        env.setdefault("SSL_CA_CERT_FILE", bundle)
     rc = subprocess.call(["bash", "./mklive.sh", *argv], cwd=script_dir, env=env)
     shutil.rmtree(work / "void" / "include-root", ignore_errors=True)
     # Lo que mklive deja (la caché de paquetes, la ISO) vuelve a ser del usuario.

@@ -31,6 +31,20 @@ PARALLEL = 8          # medido: 200 MB de paquetes, 42-66 s de uno en uno y 20 s
 ACTIONS = {"install", "update"}
 MEASURE_FROM = 20 * 1024**2   # por menos, no vale la pena medir (lo que tarda la medición)
 
+# xbps-static (musl) usa SSL_CA_CERT_FILE, de libfetch, para leer el bundle de CA del sistema;
+# sin ella no valida TLS en Fedora y otras distros donde /etc/ssl/certs no tiene los enlaces de Void.
+CA_BUNDLES = ("/etc/ssl/certs/ca-certificates.crt", "/etc/pki/tls/certs/ca-bundle.crt",
+              "/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem", "/etc/ssl/cert.pem")
+
+
+def xbps_env(env: dict[str, str]) -> dict[str, str]:
+    out = dict(env)
+    if "SSL_CA_CERT_FILE" not in out:
+        bundle = next((p for p in CA_BUNDLES if Path(p).is_file()), None)
+        if bundle:
+            out["SSL_CA_CERT_FILE"] = bundle
+    return out
+
 
 @dataclass(frozen=True)
 class Item:
@@ -157,7 +171,7 @@ def main(argv: list[str] | None = None) -> int:
     if shutil.which("curl") is None:
         print("void_prefetch: no está curl; xbps bajará los paquetes él solo")
         return 0
-    env = {**os.environ, "XBPS_ARCH": os.environ.get("XBPS_ARCH", "x86_64")}
+    env = xbps_env({**os.environ, "XBPS_ARCH": os.environ.get("XBPS_ARCH", "x86_64")})
     try:
         items = transaction(a.xbps, a.root, a.repos, a.conf, a.packages, env)
     except (OSError, subprocess.CalledProcessError) as exc:
