@@ -183,7 +183,10 @@ def _live_medium_disks() -> set[str]:
 
 
 def detect_disks() -> list[Disk]:
-    data = _run("lsblk", "-J", "-b", "-o", "PATH,SIZE,TYPE,MODEL,RM,RO,FSTYPE,LABEL,MOUNTPOINT,PARTTYPE")
+    # --tree: sin la columna NAME, lsblk devuelve el JSON plano y las particiones no van en
+    # «children»; entonces se quedarían sin fstype/etiqueta y parecerían desconocidas.
+    data = _run("lsblk", "-J", "--tree", "-b",
+                "-o", "PATH,SIZE,TYPE,MODEL,RM,RO,FSTYPE,LABEL,MOUNTPOINT,PARTTYPE")
     return parse_lsblk(data, exclude=_live_medium_disks(), sfdisk=lambda p: _run("sfdisk", "-J", p))
 
 
@@ -201,6 +204,11 @@ def parse_lsblk(data: str, exclude: set[str], sfdisk) -> list[Disk]:
         disk = Disk(path=dev["path"], size=int(dev["size"]), model=(dev.get("model") or "").strip(),
                     removable=bool(dev.get("rm")))
         children = {c["path"]: c for c in dev.get("children", [])}
+        if not children:
+            # Por si lsblk devuelve el JSON plano (sin NAME ni --tree): cada partición va suelta.
+            children = {c["path"]: c for c in tree
+                        if c.get("type") == "part"
+                        and partition_disk(c["path"]) == disk.path}
         _apply_sfdisk(disk, sfdisk(disk.path), children)
         disks.append(disk)
     return disks

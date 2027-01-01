@@ -8,8 +8,8 @@ from isoinstall.backend.config import InstallConfig, PartitionAssignment, UserCo
 from isoinstall.backend.desktop import load_profiles
 from isoinstall.backend.disk import PlanError
 from isoinstall.backend.drivers import PciDevice, choose_drivers, nvidia_branch_for, parse_lspci
-from isoinstall.backend.hardware import (ESP_GUID, GIB, Disk, Hardware, Partition, largest_gap,
-                                         parse_lsblk, partition_path)
+from isoinstall.backend.hardware import (ESP_GUID, GIB, Disk, Hardware, Partition, detect_disks,
+                                         largest_gap, parse_lsblk, partition_path)
 from isoinstall.backend.plan import build_plan
 from isoinstall.backend.runner import Executor
 
@@ -194,6 +194,42 @@ def test_parse_lsblk_excludes_live_and_finds_gap():
     d = disks[0]
     assert d.esp.path == "/dev/sda1" and d.largest_free[0] == 2048 + 2097152
     assert d.next_partition_number() == 2
+
+
+def test_parse_lsblk_flat_keeps_fstype_and_label():
+    """Sin --tree, lsblk -J devuelve las particiones sueltas (sin «children»)."""
+    lsblk = json.dumps({"blockdevices": [
+        {"path": "/dev/nvme0n1", "size": 500 * GIB, "type": "disk", "model": "SSD", "rm": False, "ro": False},
+        {"path": "/dev/nvme0n1p1", "size": 1 * GIB, "type": "part", "fstype": "vfat", "label": "EFI"},
+        {"path": "/dev/nvme0n1p4", "size": 300 * GIB, "type": "part", "fstype": "btrfs",
+         "label": "home", "mountpoint": "/home"},
+        {"path": "/dev/sda1", "size": 10 * GIB, "type": "part", "fstype": "ext4"}]})
+    sf = json.dumps({"partitiontable": {"label": "gpt", "sectorsize": 512, "firstlba": 2048,
+                                        "lastlba": 500 * GIB // 512 - 34, "partitions": [
+                                            {"node": "/dev/nvme0n1p1", "start": 2048, "size": 2097152},
+                                            {"node": "/dev/nvme0n1p4", "start": 2101248,
+                                             "size": 300 * GIB // 512}]}})
+    disks = parse_lsblk(lsblk, exclude=set(), sfdisk=lambda p: sf)
+    parts = {p.path: p for p in disks[0].partitions}
+    assert parts["/dev/nvme0n1p4"].fstype == "btrfs"
+    assert parts["/dev/nvme0n1p4"].label == "home" and parts["/dev/nvme0n1p4"].mountpoint == "/home"
+    assert parts["/dev/nvme0n1p1"].fstype == "vfat"
+
+
+def test_detect_disks_uses_lsblk_tree(monkeypatch):
+    calls = []
+
+    def fake(*argv):
+        calls.append(argv)
+        if argv[0] == "lsblk":
+            return json.dumps({"blockdevices": [{"path": "/dev/sda", "size": 100 * GIB,
+                                                 "type": "disk", "children": []}]})
+        return json.dumps({"partitiontable": {"label": "gpt", "sectorsize": 512,
+                                              "partitions": []}})
+    monkeypatch.setattr("isoinstall.backend.hardware._run", fake)
+    monkeypatch.setattr("isoinstall.backend.hardware._live_medium_disks", lambda: set())
+    assert [d.path for d in detect_disks()] == ["/dev/sda"]
+    assert "--tree" in calls[0]
 
 
 def test_dry_run_executor(tmp_path):
